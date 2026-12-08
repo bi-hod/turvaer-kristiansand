@@ -152,3 +152,5 @@ textarea { width: 100%; min-height: 84px; font: 16px Barlow, sans-serif; border:
 .more .chips { flex-wrap: wrap; }
 
 .hint { position: absolute; left: 50%; top: 118px; transform: translateX(-50%); z-index: 6; width: min(92%, 380px); background: #14232b; color: #fff; padding: 10px 14px; border-radius: 12px; font-size: 15px; box-shadow: 0 4px 14px rgba(0,0,0,.3); cursor: pointer; }
+
+.lg.trail { width: 16px; height: 0; border-radius: 0; border-top: 3px dashed #c0392b; vertical-align: 3px; }

@@ -32,10 +32,10 @@ const getSpot = (id) => (id === 'tmp' ? TMP : SPOTS.find((x) => x.id === id));
 /* ---------- tilstand ---------- */
 const now0 = new Date();
 const st = { date: ds(now0), hour: clampHour(now0.getHours() + Math.round(now0.getMinutes() / 15) / 4), mode: 'best', act: 'tur', maxWalk: 20,
-  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, bld: true, me: null, area: 'alle', utArea: 'Alle' };
+  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, bld: true, trails: true, me: null, area: 'alle', utArea: 'Alle' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('turvaer:v2') || '{}'), { date: st.date, hour: st.hour, me: null }); } catch { /* ok */ }
 function clampHour(h) { return Math.min(23, Math.max(5, h)); }
-const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d, bld } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d, bld })); } catch { /* ok */ } };
+const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails })); } catch { /* ok */ } };
 function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Number); return new Date(y, m - 1, d, 0, Math.round(h * 60)); }
 
 let FC = {};          // værvarsel per spot-id (+ 'center')
@@ -151,6 +151,9 @@ function initMap() {
         paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#ece6da', 20, '#e2d9c8', 60, '#cfc3ad'],
           'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, ['coalesce', ['get', 'render_height'], 6]],
           'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .94, 'fill-extrusion-vertical-gradient': true } },
+      { id: 'trails', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11.5, layout: { visibility: st.trails ? 'visible' : 'none', 'line-cap': 'round' },
+        filter: ['in', ['get', 'class'], ['literal', ['path', 'track']]],
+        paint: { 'line-color': ['match', ['get', 'class'], 'track', '#8a5a2b', '#c0392b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 16, 3], 'line-dasharray': [2, 1.5], 'line-opacity': .85 } },
       { id: 'walk', type: 'line', source: 'walk', paint: { 'line-color': '#14232b', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': .75 } }
     ],
     sky: skyFor(10),
@@ -172,7 +175,7 @@ function initMap() {
   });
   map.on('zoom', onZoom);
   map.on('click', (e) => { showHits([]); openPoint(e.lngLat.lng, e.lngLat.lat); });
-  map.on('moveend', () => { const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo); if (p.alt > 0) requestShade(); drawSunline(); drawDial(); });
+  map.on('moveend', () => { const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo); if (p.alt > 0) requestShade(); drawSunline(); drawDial(); clearTimeout(demT); demT = setTimeout(loadDemNear, 600); });
   let rotRaf = 0;
   map.on('rotate', () => { if (rotRaf) return; rotRaf = requestAnimationFrame(() => { rotRaf = 0; drawDial(); }); });
 }
@@ -218,16 +221,27 @@ function drawMarkers() {
 }
 
 /* --- skygger fra terrenget --- */
+let demT = 0;
 let worker = null, shadeId = 0, shadeTimer = 0, shadeUrl = null, shadeCoords = {};
 async function initDEM() {
   try { worker = new Worker('js/shadow-worker.js'); worker.onmessage = onShade; } catch (e) { console.warn('Worker', e); }
-  // Last høydefliser rundt turområdene, nærmeste først (brukes til sol/skygge per sted)
-  const c = map ? map.getCenter() : { lng: CENTER.lo, lat: CENTER.la };
-  const order = [...SPOTS].sort((a, b) => km(c.lat, c.lng, a.la, a.lo) - km(c.lat, c.lng, b.la, b.lo));
-  for (let i = 0; i < order.length; i += 4) {
-    await Promise.all(order.slice(i, i + 4).map((s) => ensure([s.lo - .14, s.la - .08, s.lo + .14, s.la + .08], 10)));
-    demTick++; renderSoon();
-  }
+  await loadDemNear();
+}
+// Høydefliser for turområder nær kartutsnittet (maks 70 km unna), nærmeste først
+const demDone = new Set();
+let demBusy = false;
+async function loadDemNear() {
+  if (demBusy) return; demBusy = true;
+  try {
+    const c = viewC();
+    const order = SPOTS.filter((s) => !demDone.has(s.id)).map((s) => ({ s, d: km(c.la, c.lo, s.la, s.lo) })).filter((r) => r.d < 70).sort((a, b) => a.d - b.d).map((r) => r.s);
+    for (let i = 0; i < order.length; i += 4) {
+      const part = order.slice(i, i + 4);
+      await Promise.all(part.map((s) => ensure([s.lo - .14, s.la - .08, s.lo + .14, s.la + .08], 10)));
+      part.forEach((s) => demDone.add(s.id));
+      demTick++; renderSoon();
+    }
+  } finally { demBusy = false; }
 }
 function requestShade() {
   clearTimeout(shadeTimer);
@@ -414,7 +428,7 @@ function drawList(di) {
 
 
 /* ---------- turforslag fra UT.no ---------- */
-const REG = { Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal', 'Evje og Hornnes': 'Setesdal', Bygland: 'Setesdal', Valle: 'Setesdal' };
+const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene' };
 const utReg = (t) => REG[t.area] || 'Kristiansand';
 function tourFacts(t) {
   return [t.level, t.km != null ? `${num(t.km)} km` : null, t.time, t.kind, t.hm != null ? `${t.hm} høydemeter` : null, t.season ? `Sesong: ${t.season}` : null].filter(Boolean);
@@ -573,6 +587,7 @@ function renderAll() {
   $('t3d').setAttribute('aria-pressed', st.is3d); $('t3d').textContent = st.is3d ? '3D' : '2D';
   $('tBase').textContent = 'Kart: ' + BASES[st.base];
   $('tBld').setAttribute('aria-pressed', st.bld);
+  $('tTrail').setAttribute('aria-pressed', st.trails);
   drawDays(); const di = drawSunline(); drawWxNow(); drawList(di); drawAll(); save();
 }
 let rafPending = false;
@@ -581,7 +596,8 @@ function renderSoon() { if (rafPending) return; rafPending = true; requestAnimat
 /* ---------- værdata ---------- */
 async function refreshWeather(force = false) {
   fcState = 'loading'; drawWxNow();
-  const pts = [{ id: 'center', ...CENTER }, ...SPOTS.map((s) => ({ id: s.id, la: s.la, lo: s.lo }))];
+  const vc = viewC();
+  const pts = [{ id: 'center', ...CENTER }, ...[...SPOTS].sort((a, b) => km(vc.la, vc.lo, a.la, a.lo) - km(vc.la, vc.lo, b.la, b.lo)).map((s) => ({ id: s.id, la: s.la, lo: s.lo }))];
   const r = await loadForecasts(pts, (o) => { FC = { ...FC, ...o }; renderSoon(); }, force);
   FC = { ...FC, ...r.data };
   fcState = r.ok === 0 ? 'fail' : r.fail ? 'partial' : 'ok';
@@ -603,6 +619,12 @@ $('t3d').addEventListener('click', () => {
     if (st.is3d) { map.setTerrain({ source: 'dem', exaggeration: 1.5 }); map.easeTo({ pitch: 55, duration: 800 }); }
     else { map.setTerrain(null); map.easeTo({ pitch: 0, bearing: 0, duration: 800 }); }
   }
+  renderAll();
+});
+$('tTrail').addEventListener('click', () => {
+  st.trails = !st.trails;
+  if (mapReady) map.setLayoutProperty('trails', 'visibility', st.trails ? 'visible' : 'none');
+  if (st.trails && map && map.getZoom() < 12) map.flyTo({ zoom: 13, duration: 1200 });
   renderAll();
 });
 $('tBld').addEventListener('click', () => {

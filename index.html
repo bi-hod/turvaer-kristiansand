@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Turvær Agder</title>
-<meta name="description" content="Finn sol, le og gode turforhold fra Lindesnes til Arendal og Hovden – 3D-kart med solskygger, vind fra Yr/MET, gåavstand fra parkering, grillsteder og møtetips.">
+<meta name="description" content="Finn sol, le og gode turforhold i hele Agder – 3D-kart med solskygger, vind fra Yr/MET, gåavstand fra parkering, grillsteder og møtetips.">
 <meta name="theme-color" content="#1d5a78">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -22,7 +22,7 @@
 <header class="top">
   <div class="brand">
     <img src="icons/icon.svg" alt="" width="40" height="40">
-    <div><h1>Turvær Agder</h1><p>Fra Lindesnes til Arendal og Hovden</p></div>
+    <div><h1>Turvær Agder</h1><p>Sol, le og turer i hele Agder</p></div>
   </div>
   <button class="wxnow" id="wxNow" type="button" aria-label="Vær nå">Henter vær …</button>
   <button class="btn ghost" id="installBtn" type="button">Legg på hjemskjerm</button>
@@ -38,13 +38,14 @@
     </div>
     <div class="maptools">
       <button class="tool" id="t3d" type="button" aria-pressed="true">3D</button>
+      <button class="tool" id="tTrail" type="button" aria-pressed="true">Stier</button>
       <button class="tool" id="tBld" type="button" aria-pressed="true">Hus</button>
       <button class="tool" id="tBase" type="button">Kart: Topo</button>
       <button class="tool" id="tSun" type="button">Se mot sola</button>
       <button class="tool" id="tMe" type="button">Nær meg</button>
     </div>
     <svg id="dial" viewBox="0 0 120 120" aria-label="Solbane i dag"></svg>
-    <div class="legend"><span><i class="lg sun"></i>Sol</span><span><i class="lg half"></i>Delvis</span><span><i class="lg shade"></i>Skygge</span><span><i class="lg wind"></i>Mye vind</span></div>
+    <div class="legend"><span><i class="lg sun"></i>Sol</span><span><i class="lg half"></i>Delvis</span><span><i class="lg shade"></i>Skygge</span><span><i class="lg wind"></i>Mye vind</span><span><i class="lg trail"></i>Sti</span></div>
     <div class="maploading" id="mapMsg">Laster 3D-kart …</div>
   </section>
 
@@ -80,7 +81,7 @@
       <p><b>Grill og bål:</b> Fra 15. april til 15. september er det forbudt å gjøre opp ild i eller nær skog og annen utmark uten tillatelse. Grill bare der det er lov og trygt (sand eller stein, stativ – aldri rett på svaberg eller gress), og følg skilting og meldinger fra brannvesenet.</p>
       <p><b>Slik regnes det:</b> Solas høyde og retning beregnes for valgt tid. Skygger fra terrenget regnes ut fra høydedata. Husene i 3D kommer fra OpenStreetMap og lyses opp fra solas retning, men skyggene fra husene regnes ikke ut; skog og bebyggelse rundt hvert sted er anslått. Vind, temperatur, skydekke og nedbør kommer fra værvarselet for hvert sted, justert for om stedet ligger åpent eller i le. Gangtid er luftlinje × 1,35 i 4,5 km/t.</p>
       <p>Plasseringer, parkering og gangtider er omtrentlige – sjekk skilting og kart før du drar.</p>
-      <p class="credits">Værdata og luftkvalitet: <a href="https://www.yr.no/nb">Meteorologisk institutt / Yr</a> (CC BY 4.0) · Verneområder: <a href="https://www.naturbase.no/">Naturbase</a>, Miljødirektoratet (NLOD) · Turforslag: <a href="https://ut.no/">UT.no</a>, Fædrelandsvennen, Midt-Agder friluftsråd og Visit Sørlandet · Stedsnavn: Kartverket · Kart: © Kartverket, © OpenStreetMap-bidragsytere · Bygninger: OpenFreeMap / OpenMapTiles · Terreng: AWS Terrain Tiles (Mapzen) · Kartmotor: MapLibre</p>
+      <p class="credits">Værdata og luftkvalitet: <a href="https://www.yr.no/nb">Meteorologisk institutt / Yr</a> (CC BY 4.0) · Verneområder: <a href="https://www.naturbase.no/">Naturbase</a>, Miljødirektoratet (NLOD) · Turforslag: <a href="https://ut.no/">UT.no</a>, Fædrelandsvennen, Midt-Agder friluftsråd og Visit Sørlandet · Stedsnavn: Kartverket · Kart: © Kartverket, © OpenStreetMap-bidragsytere · Bygninger, stier og løyper: OpenStreetMap via OpenFreeMap / OpenMapTiles · Terreng: AWS Terrain Tiles (Mapzen) · Kartmotor: MapLibre</p>
     </footer>
   </section>
 </main>

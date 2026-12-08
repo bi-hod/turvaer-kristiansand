@@ -48,16 +48,28 @@ export const SPOTS = [
   { id: 'rys', n: 'Rysstad', a: 'Valle', t: 'Elv og dal', la: 59.0935, lo: 7.5359, p: 'Parkering Rysstad', pla: 59.0945, plo: 7.5340, open: [120, 240], hor: 13, exp: [[160, 210], [340, 20]], ef: .6, lee: .3, grill: 'sjekk', bad: true, ter: 'Flatt', uu: true, tip: 'Setesdalsbygd ved Otra – dalsidene gir kort soldag om vinteren.' },
   { id: 'val', n: 'Valle', a: 'Valle', t: 'Elv og dal', la: 59.2125, lo: 7.5358, p: 'Parkering Valle sentrum', pla: 59.2135, plo: 7.5340, open: [120, 240], hor: 14, exp: [[160, 210], [340, 20]], ef: .6, lee: .3, grill: 'sjekk', bad: true, ter: 'Flatt', uu: true, tip: 'Midt i Setesdal; den dype dalen gir sene soloppganger.' },
   { id: 'hvd', vern: [{ n: 'Setesdal Vesthei Ryfylkeheiane', f: 'Landskapsvern og dyrelivsfredning', id: 'VV00001937' }], n: 'Hovden – Hartevatnet', a: 'Bykle', t: 'Fjellvann', la: 59.5603, lo: 7.3500, p: 'Parkering Hovden sentrum', pla: 59.5603, plo: 7.3567, open: [90, 300], hor: 6, exp: [[160, 320]], ef: .9, lee: .45, grill: 'sjekk', bad: true, ter: 'Flatt', uu: true, tip: 'Omtrent 800 moh. ved Hartevatnet – kjøligere og ofte mer vind enn ved kysten.' },
-  { id: 'hvn', vern: [{ n: 'Setesdal Vesthei Ryfylkeheiane', f: 'Landskapsvern og dyrelivsfredning', id: 'VV00001937' }], n: 'Hovdenuten dagsturhytte', a: 'Bykle', t: 'Fjelltopp', la: 59.5648, lo: 7.3281, p: 'Parkering Hovden', pla: 59.5600, plo: 7.3450, up: 260, open: [0, 360], hor: 0, exp: [[0, 360]], ef: 1.2, lee: 1.2, grill: 'nei', bad: false, ter: 'Bratt sti, ca. 260 høydemeter', uu: false, tip: 'Dagsturhytte på 1062 moh. med vid utsikt over Hovden og heiene.' }
+  { id: 'hvn', vern: [{ n: 'Setesdal Vesthei Ryfylkeheiane', f: 'Landskapsvern og dyrelivsfredning', id: 'VV00001937' }], n: 'Hovdenuten dagsturhytte', a: 'Bykle', t: 'Fjelltopp', la: 59.5648, lo: 7.3281, p: 'Parkering Hovden', pla: 59.5600, plo: 7.3450, up: 260, open: [0, 360], hor: 0, exp: [[0, 360]], ef: 1.2, lee: 1.2, grill: 'nei', bad: false, ter: 'Bratt sti, ca. 260 høydemeter', uu: false, tip: 'Dagsturhytte på 1062 moh. med vid utsikt over Hovden og heiene.' },
+  // ---- Lister og Sirdal (vest) – koordinater fra Wikipedia/Yr; Brufjell-toppen og Tjørhom er anslått
+  { id: 'lst', n: 'Lista fyr', a: 'Farsund', t: 'Kyst og fyr', la: 58.1092, lo: 6.5667, p: 'P Lista fyr', pla: 58.1105, plo: 6.5700, open: [90, 330], hor: 0, exp: [[90, 360]], ef: 1.15, lee: .6, grill: 'nei', bad: false, ter: 'Flatt, kyststi', uu: true, tip: 'Listas vestpynt – vidt landskap, rikt fugleliv og ofte mye vind. Kyststien på Lista har over 40 km merket sti.' },
+  { id: 'bis', n: 'Bispen, Lista', a: 'Farsund', t: 'Sandstrand', la: 58.0964, lo: 6.5933, p: 'Parkering ved stranda', pla: 58.0980, plo: 6.5950, open: [120, 320], hor: 0, exp: [[120, 330]], ef: 1.1, lee: .5, grill: 'sjekk', bad: true, ter: 'Flatt', uu: true, tip: 'En av de lange Lista-strendene – sol hele dagen, men utsatt for havvind.' },
+  { id: 'bru', n: 'Brufjell', a: 'Flekkefjord', t: 'Kystfjell', la: 58.2740, lo: 6.3990, p: 'P Roligheten (Østebø)', pla: 58.2801, plo: 6.4025, up: 184, open: [80, 320], hor: 0, exp: [[90, 360]], ef: 1.15, lee: .6, grill: 'nei', bad: false, ter: 'Bratt og værutsatt sti', uu: false, tip: 'Månelandskap 184 moh. med utsikt mot havet og Listalandet. IKKE gå ned til Brufjellhålene – livsfarlig ved bølger og strøm. Toppens plassering er omtrentlig.' },
+  { id: 'grb', n: 'Grønnesbukta', a: 'Flekkefjord', t: 'Badeplass', la: 58.2870, lo: 6.6627, p: 'Parkering ved bukta', pla: 58.2885, plo: 6.6650, open: [110, 270], hor: 6, exp: [[150, 250]], ef: .6, lee: .3, grill: 'sjekk', bad: true, ter: 'Flatt', uu: true, tip: 'Lun badeplass ved Flekkefjord.' },
+  { id: 'kna', n: 'Knaben', a: 'Kvinesdal', t: 'Fjell og gruvebygd', la: 58.6653, lo: 7.0664, p: 'P Knaben leirskole', pla: 58.6660, plo: 7.0690, open: [90, 300], hor: 6, exp: [[150, 330]], ef: 1, lee: .45, grill: 'sjekk', bad: false, ter: 'Fjellsti', uu: false, tip: 'Gammel gruvebygd 611 moh. – utgangspunkt for Knabeheia og turer mot Ljosland.' },
+  { id: 'tjh', n: 'Tjørhom', a: 'Sirdal', t: 'Fjellbygd', la: 58.8883, lo: 6.8519, p: 'Parkering Tjørhom', pla: 58.8890, plo: 6.8540, open: [110, 260], hor: 10, exp: [[160, 220], [340, 20]], ef: .8, lee: .35, grill: 'sjekk', bad: false, ter: 'Varierende', uu: false, tip: 'Sirdals fjellbygd – startsted for turer i heiene. Plassering omtrentlig.' },
+  { id: 'ljo', vern: [{ n: 'Setesdal Vesthei Ryfylkeheiane', f: 'Landskapsvern og dyrelivsfredning', id: 'VV00001937' }], n: 'Ljosland', a: 'Åseral', t: 'Fjellbygd', la: 58.7881, lo: 7.3528, p: 'P Ljosland', pla: 58.7890, plo: 7.3550, open: [100, 280], hor: 6, exp: [[160, 330]], ef: .9, lee: .4, grill: 'sjekk', bad: true, ter: 'Fjellsti', uu: false, tip: 'Øverste grend i Åseral, 510 moh. – utgangspunkt for Lakkenstova og Skoræ (1043 moh.).' },
+  // ---- Østre Agder
+  { id: 'epl', n: 'Epleviktangen', a: 'Tvedestrand', t: 'Badeplass', la: 58.6108, lo: 8.9486, p: 'Parkering ved badeplassen', pla: 58.6120, plo: 8.9470, open: [90, 260], hor: 5, exp: [[100, 240]], ef: .7, lee: .35, grill: 'sjekk', bad: true, ter: 'Sti', uu: false, tip: 'Badeplass i Tvedestrand.' },
+  { id: 'ris', n: 'Risør', a: 'Risør', t: 'Sørlandsby og skjærgård', la: 58.7206, lo: 9.2342, p: 'Parkering i sentrum', pla: 58.7215, plo: 9.2320, open: [80, 260], hor: 6, exp: [[90, 230]], ef: .7, lee: .35, grill: 'sjekk', bad: true, ter: 'Variert', uu: true, tip: '«Den hvite by» – korte turer til Vakthusheia og friområdet Urheia like ved sentrum.' }
 ];
 
 // Utsnitt for hurtigknapper: [vest, sør, øst, nord]
 export const AREAS = {
-  alle: { label: 'Hele regionen', b: [6.95, 57.95, 8.95, 59.65] },
+  alle: { label: 'Hele Agder', b: [6.15, 57.95, 9.3, 59.7] },
+  lister: { label: 'Lister og Sirdal', b: [6.15, 57.95, 7.15, 58.95] },
   vest: { label: 'Lindesnes og Mandal', b: [6.98, 57.96, 7.62, 58.2] },
   krs: { label: 'Kristiansand', b: [7.56, 58.0, 8.2, 58.32] },
-  ost: { label: 'Lillesand til Arendal', b: [8.1, 58.2, 8.95, 58.5] },
-  setes: { label: 'Setesdal og Hovden', b: [7.2, 58.5, 8.0, 59.65] }
-};
+  ost: { label: 'Lillesand til Risør', b: [8.1, 58.2, 9.3, 58.8] },
+  setes: { label: 'Setesdal og heiene', b: [7.0, 58.5, 8.0, 59.7] }
+}
 
 export const CENTER = { la: 58.146, lo: 7.995 };
