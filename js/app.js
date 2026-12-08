@@ -45,12 +45,22 @@ const AQS = {}; // luftkvalitet per sted
 let AQ = null; // luftkvalitet sentrum
 
 /* ---------- beregninger ---------- */
+const viewC = () => { if (map && mapReady) { const c = map.getCenter(); return { la: c.lat, lo: c.lng }; } return CENTER; };
+// Mellomlager for terrengskygge per sted og solposisjon (tømmes når nye høydedata kommer)
+let shCache = {}, shTick = -1;
+function terrShadow(s, p) {
+  if (shTick !== demTick) { shCache = {}; shTick = demTick; }
+  const k = `${s.id}|${Math.round(p.az)}|${Math.round(p.alt * 2)}`;
+  if (k in shCache) return shCache[k];
+  const v = pointShadow(s.lo, s.la, p.az, p.alt) === true;
+  return (shCache[k] = v);
+}
 function sunAt(s, h) {
   const p = sunPos(mk(h), s.la, s.lo);
   if (p.alt <= -0.833) return { v: 0, k: 'Mørkt', c: '#5d6b72', p };
   if (p.alt <= 0.5) return { v: 0, k: 'Skumring', c: '#8a9aa2', p };
   let v = 0, k = 'Skygge', c = '#8a9aa2';
-  const terr = pointShadow(s.lo, s.la, p.az, p.alt) === true;
+  const terr = terrShadow(s, p);
   if (terr) k = 'Skygge fra terreng';
   else if (inSec(p.az, s.open) && p.alt > s.hor) { v = 1; k = 'Sol'; c = '#f2b705'; }
   else if (inSec(p.az, s.open) && p.alt > s.hor - 4) { v = .5; k = 'Halvskygge'; c = '#f7dd85'; }
@@ -162,8 +172,9 @@ function initMap() {
   });
   map.on('zoom', onZoom);
   map.on('click', (e) => { showHits([]); openPoint(e.lngLat.lng, e.lngLat.lat); });
-  map.on('moveend', () => { const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo); if (p.alt > 0) requestShade(); });
-  map.on('rotate', () => windCanvas.dirty = true);
+  map.on('moveend', () => { const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo); if (p.alt > 0) requestShade(); drawSunline(); drawDial(); });
+  let rotRaf = 0;
+  map.on('rotate', () => { if (rotRaf) return; rotRaf = requestAnimationFrame(() => { rotRaf = 0; drawDial(); }); });
 }
 function onZoom() { if (map) $('map').classList.toggle('hide-names', map.getZoom() < 10.2); }
 function walkLines() {
@@ -222,11 +233,11 @@ function requestShade() {
   clearTimeout(shadeTimer);
   shadeTimer = setTimeout(async () => {
     if (!worker || !mapReady) return;
-    const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+    const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo);
     if (p.alt <= 0) return;
     const b = map.getBounds(), dx = (b.getEast() - b.getWest()) * .15, dy = (b.getNorth() - b.getSouth()) * .15;
     const id = ++shadeId;
-    const g = await buildGrid([b.getWest() - dx, Math.max(-80, b.getSouth() - dy), b.getEast() + dx, Math.min(80, b.getNorth() + dy)]);
+    const g = await buildGrid([b.getWest() - dx, Math.max(-80, b.getSouth() - dy), b.getEast() + dx, Math.min(80, b.getNorth() + dy)], innerWidth < 700 ? 9 : 16);
     if (!g || id !== shadeId) return;
     const c = map.getCenter(), pc = sunPos(mk(st.hour), c.lat, c.lng);
     shadeCoords[id] = g.coords;
@@ -254,7 +265,7 @@ function onShade(e) {
 }
 function drawLight() {
   if (!mapReady) return;
-  const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo);
   const night = p.alt <= -0.833, dusk = p.alt < 4;
   map.setPaintProperty('hill', 'hillshade-illumination-direction', p.az);
   map.setPaintProperty('hill', 'hillshade-exaggeration', night ? .15 : Math.min(.75, .3 + (1 - Math.min(p.alt, 50) / 50) * .45));
@@ -272,13 +283,13 @@ function drawLight() {
 
 /* --- solkompass --- */
 function drawDial() {
-  const [y, m, d] = st.date.split('-').map(Number), cx = 60, cy = 60, RR = 44;
+  const [y, m, d] = st.date.split('-').map(Number), cx = 60, cy = 60, RR = 44, vc = viewC();
   let pts = [];
   for (let i = 0; i <= 1440; i += 10) {
-    const p = sunPos(new Date(y, m - 1, d, 0, i), CENTER.la, CENTER.lo);
+    const p = sunPos(new Date(y, m - 1, d, 0, i), vc.la, vc.lo);
     if (p.alt > 0) { const r = RR * (90 - p.alt) / 90; pts.push(`${(cx + r * Math.sin(p.az * R)).toFixed(1)},${(cy - r * Math.cos(p.az * R)).toFixed(1)}`); }
   }
-  const c = sunPos(mk(st.hour), CENTER.la, CENTER.lo), rc = RR * (90 - Math.max(c.alt, 0)) / 90;
+  const c = sunPos(mk(st.hour), vc.la, vc.lo), rc = RR * (90 - Math.max(c.alt, 0)) / 90;
   const brg = map ? map.getBearing() : 0;
   $('dial').innerHTML = `<circle cx="60" cy="60" r="58" fill="rgba(255,255,255,.93)"/><g transform="rotate(${-brg} 60 60)">
     <circle cx="60" cy="60" r="${RR}" fill="none" stroke="#c9d3d6"/><circle cx="60" cy="60" r="${RR * 2 / 3}" fill="none" stroke="#c9d3d6" stroke-dasharray="3 3"/>
@@ -307,7 +318,9 @@ function initWind() {
 }
 function stepWind(dt) {
   const { ctx, w, h, parts } = windCanvas; if (!ctx || !w) return;
-  const c = { id: 'center', ...CENTER, exp: [[0, 360]], ef: 1, lee: 1 };
+  const vc = viewC(); let near = null, nd = 1e9;
+  for (const s of SPOTS) { const d = (s.la - vc.la) ** 2 + ((s.lo - vc.lo) * .53) ** 2; if (d < nd && FC[s.id]) { nd = d; near = s; } }
+  const c = { id: near ? near.id : 'center', la: vc.la, lo: vc.lo, exp: [[0, 360]], ef: 1, lee: 1 };
   const wi = windAt(c, st.hour);
   ctx.clearRect(0, 0, w, h);
   if (wi.ws < .5) return;
@@ -338,9 +351,9 @@ function drawDays() {
   $('days').innerHTML = html;
 }
 function drawSunline() {
-  const [y, m, d] = st.date.split('-').map(Number), di = dayInfo(y, m, d, CENTER.la, CENTER.lo);
+  const vc = viewC(), [y, m, d] = st.date.split('-').map(Number), di = dayInfo(y, m, d, vc.la, vc.lo);
   $('sunline').innerHTML = di.rise === null ? '<span>Ingen sol denne dagen</span>'
-    : `<span>Soloppgang <b>${fmtH(di.rise)}</b></span><span>Solnedgang <b>${fmtH(di.set)}</b></span><span>Høyeste sol <b>${Math.round(di.max.alt)}°</b> kl. ${fmtH(di.max.h)}</span>`;
+    : `<span>Midt i kartet:</span><span>Soloppgang <b>${fmtH(di.rise)}</b></span><span>Solnedgang <b>${fmtH(di.set)}</b></span><span>Høyeste sol <b>${Math.round(di.max.alt)}°</b> kl. ${fmtH(di.max.h)}</span>`;
   return di;
 }
 function drawWxNow() {
@@ -374,7 +387,7 @@ function card(s, sc, extra = '') {
   return `<button class="card" type="button" data-id="${s.id}"><div class="meta"><span>${esc(s.a)} · ${esc(s.t)}</span><b>${sc.t}</b></div><h3>${esc(s.n)}</h3><div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>${extra}</button>`;
 }
 function drawList(di) {
-  const m = st.mode, out = $('out'), c = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  const m = st.mode, out = $('out'), vc0 = viewC(), c = sunPos(mk(st.hour), vc0.la, vc0.lo);
   let msg = '';
   if (c.alt <= 0) msg = `Sola er nede kl. ${fmtH(st.hour)}.${di.rise !== null ? ` Den står opp ${fmtH(di.rise)} og går ned ${fmtH(di.set)}.` : ''} Lune og lettgåtte steder kommer øverst.`;
   else if (di.max.alt < 15) msg = `Lav vintersol (maks ${Math.round(di.max.alt)}°): heier og åser kaster lange skygger – se de mørke feltene i kartet. Åpne svaberg og strender mot sør får mest sol.`;
@@ -387,7 +400,7 @@ function drawList(di) {
     out.innerHTML = `${fail}<div class="meet"><div class="seg" id="acts">${['tur', 'grill', 'bad'].map((a) => `<button type="button" data-act="${a}" class="${st.act === a ? 'on' : ''}">${a === 'tur' ? 'Tur' : a === 'grill' ? 'Grill' : 'Sol og bad'}</button>`).join('')}</div>
       <div class="timerow"><label for="mx">Maks gange fra P</label><output id="mxv">${st.maxWalk} min</output><input type="range" id="mx" min="3" max="40" step="1" value="${st.maxWalk}"></div>
       <p class="note" style="margin:0">Beste to-timersvindu mellom 07 og 23 for valgt dag, med sol, terrengskygge og værvarsel.</p></div>
-      <div class="list">${res.length ? res.map((r) => { const sc = score(r.s, r.w.h + 1, mm); return card(r.s, sc, `<p class="when"><b>Møt kl. ${fmtH(r.w.h)}–${fmtH(r.w.h + 2)}</b> på ${esc(r.s.p)}, ${r.wk.m} min gange (${num(r.wk.k)} km).</p>`); }).join('') : '<p>Ingen steder innenfor valgt gangtid. Øk maks gange.</p>'}</div>`;
+      <div class="list">${res.length ? res.map((r) => { const sc = score(r.s, r.w.h + 1, mm); return card(r.s, sc, `<p class="when"><b>Møt kl. ${fmtH(r.w.h)}–${fmtH(r.w.h + 2)}</b> ${r.s.auto ? 'ved ' + esc(r.s.n) + ' (eget sted)' : `på ${esc(r.s.p)}, ${r.wk.m} min gange (${num(r.wk.k)} km)`}.</p>`); }).join('') : '<p>Ingen steder innenfor valgt gangtid. Øk maks gange.</p>'}</div>`;
     return;
   }
   if (m === 'ut') { out.innerHTML = fail + drawUT(); return; }
@@ -600,7 +613,7 @@ $('tBld').addEventListener('click', () => {
 });
 $('tBase').addEventListener('click', () => { const ks = Object.keys(BASES); setBase(ks[(ks.indexOf(st.base) + 1) % ks.length]); });
 $('tSun').addEventListener('click', () => {
-  if (!map) return; const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  if (!map) return; const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo);
   if (!st.is3d) { st.is3d = true; map.setTerrain({ source: 'dem', exaggeration: 1.5 }); }
   map.easeTo({ bearing: p.az, pitch: 72, duration: 1400 }); renderAll();
 });
@@ -657,6 +670,14 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.se
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !st.manual) refreshWeather(false); });
 
 /* start */
+try {
+  if (!localStorage.getItem('turvaer:hint')) {
+    const t = document.createElement('div'); t.className = 'hint'; t.textContent = 'Tips: Trykk hvor som helst i kartet, eller søk etter et sted, for å se sol, le og vær akkurat der.';
+    document.querySelector('.mapwrap').appendChild(t);
+    const off = () => { t.remove(); try { localStorage.setItem('turvaer:hint', '1'); } catch { /* ok */ } };
+    t.addEventListener('click', off); setTimeout(off, 9000);
+  }
+} catch { /* ok */ }
 renderAll();
 initWind();
 initMap();

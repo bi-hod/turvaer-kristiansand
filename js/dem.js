@@ -66,9 +66,9 @@ export function pointShadow(lon, lat, az, alt) {
 }
 
 // Sammenhengende høydegrid for et kartutsnitt; zoomnivå velges så det blir maks 16 fliser.
-export async function buildGrid(bbox) {
+export async function buildGrid(bbox, maxTiles = 16) {
   let z = 11, r;
-  for (; z > 5; z--) { r = tileRange(bbox, z); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) <= 16) break; }
+  for (; z > 5; z--) { r = tileRange(bbox, z); if ((r.x1 - r.x0 + 1) * (r.y1 - r.y0 + 1) <= maxTiles) break; }
   const jobs = [];
   for (let y = r.y0; y <= r.y1; y++) for (let x = r.x0; x <= r.x1; x++) jobs.push(loadTile(z, x, y));
   await Promise.all(jobs);
