@@ -400,6 +400,24 @@ function badges(sc, s) {
 function card(s, sc, extra = '') {
   return `<button class="card" type="button" data-id="${s.id}"><div class="meta"><span>${esc(s.a)} · ${esc(s.t)}</span><b>${sc.t}</b></div><h3>${esc(s.n)}</h3><div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>${extra}</button>`;
 }
+// Hvor mange steder har meldt nedbør, og når på dagen er det tørrest?
+function rainMsg() {
+  const fixed = SPOTS.filter((s) => !s.auto), wet = (s, h) => { const w = wx(s, h); return w ? (w.pr > .1 ? 1 : 0) : null; };
+  const now = fixed.map((s) => wet(s, st.hour)).filter((v) => v !== null);
+  if (now.length < 5) return '';
+  const n = now.reduce((a, b) => a + b, 0), share = n / now.length;
+  if (share < .5) return '';
+  let best = null;
+  for (let h = 7; h <= 22; h++) {
+    const v = fixed.map((s) => wet(s, h)).filter((x) => x !== null);
+    if (v.length < 5) continue;
+    const f = v.reduce((a, b) => a + b, 0) / v.length;
+    if (!best || f < best.f) best = { h, f };
+  }
+  const dry = fixed.filter((s) => wet(s, st.hour) === 0).map((s) => s.n).slice(0, 4);
+  const when = best && best.f < share - .15 ? ` Tørrest blir det rundt kl. ${fmtH(best.h)} (nedbør ved ${Math.round(best.f * 100)} % av stedene).` : ' Det ser ikke ut til å bli særlig tørrere senere denne dagen.';
+  return `<div class="msg warn">Meteorologisk institutt melder nedbør kl. ${fmtH(st.hour)} ved ${n} av ${now.length} steder.${when}${dry.length ? ` Oppholdsvær nå: ${dry.map(esc).join(', ')}.` : ''}</div>`;
+}
 function drawList(di) {
   const m = st.mode, out = $('out'), vc0 = viewC(), c = sunPos(mk(st.hour), vc0.la, vc0.lo);
   let msg = '';
@@ -417,33 +435,45 @@ function drawList(di) {
       <div class="list">${res.length ? res.map((r) => { const sc = score(r.s, r.w.h + 1, mm); return card(r.s, sc, `<p class="when"><b>Møt kl. ${fmtH(r.w.h)}–${fmtH(r.w.h + 2)}</b> ${r.s.auto ? 'ved ' + esc(r.s.n) + ' (eget sted)' : `på ${esc(r.s.p)}, ${r.wk.m} min gange (${num(r.wk.k)} km)`}.</p>`); }).join('') : '<p>Ingen steder innenfor valgt gangtid. Øk maks gange.</p>'}</div>`;
     return;
   }
-  if (m === 'ut') { out.innerHTML = fail + drawUT(); return; }
+  if (m === 'ut') { out.innerHTML = fail + rainMsg() + drawUT(); return; }
   let res = SPOTS.map((s) => ({ s, sc: score(s, st.hour, m === 'all' ? 'best' : m) })).filter((r) => r.sc);
   if (m === 'all') res.sort((a, b) => st.me ? km(st.me[1], st.me[0], a.s.pla, a.s.plo) - km(st.me[1], st.me[0], b.s.pla, b.s.plo) : a.s.n.localeCompare(b.s.n, 'nb'));
   else res.sort((a, b) => b.sc.t - a.sc.t);
-  out.innerHTML = fail + (msg ? `<div class="msg">${msg}</div>` : '')
+  out.innerHTML = fail + rainMsg() + (msg ? `<div class="msg">${msg}</div>` : '')
     + (m === 'grill' ? '<div class="msg">Lite vind er best for grilling; over 8 m/s frarådes det. Husk bålforbudet i og nær skog 15. april–15. september.</div>' : '')
     + `<div class="list">${res.map((r) => card(r.s, r.sc)).join('')}</div>`;
 }
 
 
 /* ---------- turforslag fra UT.no ---------- */
-const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene' };
+const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene', Kviteseid: 'Vrådal (Telemark)' };
 const utReg = (t) => REG[t.area] || 'Kristiansand';
+const MON = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'des'];
+// true/false om turen er i sesong for valgt dato; null hvis ukjent
+function inSeason(t) {
+  if (!t.season) return null;
+  const sz = t.season.toLowerCase(), m = mk(st.hour).getMonth();
+  if (sz.includes('hele')) return true;
+  if (sz.includes('vinter')) return m === 11 || m <= 3;
+  const ms = [...sz.matchAll(/[a-zæøå]{3}/g)].map((x) => MON.indexOf(x[0])).filter((i) => i >= 0);
+  if (ms.length < 2) return null;
+  const [a, b] = ms;
+  return a <= b ? m >= a && m <= b : m >= a || m <= b;
+}
 function tourFacts(t) {
   return [t.level, t.km != null ? `${num(t.km)} km` : null, t.time, t.kind, t.hm != null ? `${t.hm} høydemeter` : null, t.season ? `Sesong: ${t.season}` : null].filter(Boolean);
 }
 function tourCard(t) {
   const s = t.spot && SPOTS.find((x) => x.id === t.spot), sc = s ? score(s, st.hour, 'best') : null;
   return `<div class="card ut"><div class="meta"><span>${esc(t.area)}${s ? ' · ' + esc(s.n) : ''}</span>${sc ? `<b>${sc.t}</b>` : ''}</div>
-    <h3>${esc(t.title)}</h3><p class="facts">${tourFacts(t).map(esc).join(' · ')}</p><p class="tip">${esc(t.tip)}</p>
+    <h3>${esc(t.title)}</h3>${inSeason(t) === false ? '<p class="off">Utenfor sesong nå – sjekk snø og forhold hos kilden.</p>' : ''}<p class="facts">${tourFacts(t).map(esc).join(' · ')}</p><p class="tip">${esc(t.tip)}</p>
     ${sc ? `<div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>` : '<p class="note">Ikke koblet til et sted i kartet ennå. Trykk i kartet der turen går for å se sol og vind.</p>'}
     <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les hos ${esc(t.src || 'UT.no')}</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : t.find ? `<button class="btn" type="button" data-find="${esc(t.find)}">Finn i kartet</button>` : ''}</div></div>`;
 }
 function drawUT() {
   const areas = ['Alle', ...new Set(UT_TOURS.map(utReg))];
   let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || utReg(t) === st.utArea);
-  const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return s ? score(s, st.hour, 'best').t : -1; };
+  const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return (s ? score(s, st.hour, 'best').t : -1) - (inSeason(t) === false ? 200 : 0); };
   list = list.map((t) => ({ t, v: sv(t) })).sort((a, b) => b.v - a.v).map((x) => x.t);
   const more = MORE_TIPS.map((m) => `<div class="more"><h3><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.src)}</a></h3><p class="note">${esc(m.note)}</p>
     ${m.names ? `<div class="seg chips">${m.names.map((n) => `<button type="button" data-find="${esc(n.split(' – ')[0])}">${esc(n)}</button>`).join('')}</div><p class="note">Trykk et navn for å finne det i kartet og se sol og vind.</p>` : ''}

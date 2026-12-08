@@ -57,6 +57,11 @@ export const SPOTS = [
   { id: 'kna', n: 'Knaben', a: 'Kvinesdal', t: 'Fjell og gruvebygd', la: 58.6653, lo: 7.0664, p: 'P Knaben leirskole', pla: 58.6660, plo: 7.0690, open: [90, 300], hor: 6, exp: [[150, 330]], ef: 1, lee: .45, grill: 'sjekk', bad: false, ter: 'Fjellsti', uu: false, tip: 'Gammel gruvebygd 611 moh. – utgangspunkt for Knabeheia og turer mot Ljosland.' },
   { id: 'tjh', n: 'Tjørhom', a: 'Sirdal', t: 'Fjellbygd', la: 58.8883, lo: 6.8519, p: 'Parkering Tjørhom', pla: 58.8890, plo: 6.8540, open: [110, 260], hor: 10, exp: [[160, 220], [340, 20]], ef: .8, lee: .35, grill: 'sjekk', bad: false, ter: 'Varierende', uu: false, tip: 'Sirdals fjellbygd – startsted for turer i heiene. Plassering omtrentlig.' },
   { id: 'ljo', vern: [{ n: 'Setesdal Vesthei Ryfylkeheiane', f: 'Landskapsvern og dyrelivsfredning', id: 'VV00001937' }], n: 'Ljosland', a: 'Åseral', t: 'Fjellbygd', la: 58.7881, lo: 7.3528, p: 'P Ljosland', pla: 58.7890, plo: 7.3550, open: [100, 280], hor: 6, exp: [[160, 330]], ef: .9, lee: .4, grill: 'sjekk', bad: true, ter: 'Fjellsti', uu: false, tip: 'Øverste grend i Åseral, 510 moh. – utgangspunkt for Lakkenstova og Skoræ (1043 moh.).' },
+  { id: 'bor', n: 'Bortelid', a: 'Åseral', t: 'Fjell og skisenter', la: 58.8186, lo: 7.4725, p: 'P Bortelid skisenter', pla: 58.8186, plo: 7.4725, up: 170, open: [100, 280], hor: 6, exp: [[150, 330]], ef: 1, lee: .45, grill: 'sjekk', bad: true, ter: 'Fjellsti og skiløyper', uu: false, tip: 'Hyttegrend ved Juvatn, 560–800 moh. Om vinteren ca. 120 km preparerte skiløyper fra skisenteret; om sommeren stier i Setesdalsheiene. Parkering omtrentlig.' },
+  { id: 'ton', n: 'Tonstad', a: 'Sirdal', t: 'Bygd ved Sirdalsvatnet', la: 58.6642, lo: 6.7164, p: 'Parkering Tonstad sentrum', pla: 58.6648, plo: 6.7180, open: [130, 230], hor: 14, exp: [[160, 210], [340, 20]], ef: .7, lee: .3, grill: 'sjekk', bad: true, ter: 'Sti og turvei', uu: false, tip: 'Sirdals kommunesenter i nordenden av Sirdalsvatnet. Turvei opp lia mot Ovedal og Klovsteinen; skiløyper mot Josdal om vinteren. Dyp dal – lite sol midtvinters.' },
+  { id: 'fid', n: 'Fidjeland', a: 'Sirdal', t: 'Fjellgrend og skisenter', la: 58.9574, lo: 6.9292, p: 'P Fidjeland skitrekk', pla: 58.9574, plo: 6.9292, open: [110, 260], hor: 8, exp: [[150, 230], [330, 30]], ef: 1, lee: .45, grill: 'sjekk', bad: false, ter: 'Fjellsti og skiløyper', uu: false, tip: 'Fjellgrend 650 moh. øverst i Sirdal – start for Hilleknuten (1209 moh.) og skiløypene Fidjeland–Tjørhom. Parkering omtrentlig.' },
+  { id: 'adn', n: 'Ådneram', a: 'Sirdal', t: 'Høyfjell', la: 59.0173, lo: 6.9312, p: 'P Ådneram', pla: 59.0165, plo: 6.9300, open: [100, 280], hor: 5, exp: [[140, 360]], ef: 1.1, lee: .5, grill: 'sjekk', bad: true, ter: 'Fjellsti og skiløyper', uu: false, tip: 'Øverst i Sirdal, ca. 580 moh., med DNT-hytte og skitrekk. Godt utgangspunkt for Sirdalsheiene og løypene mot Suleskar. Åpent og værutsatt.' },
+  { id: 'vrd', n: 'Vrådal', a: 'Kviteseid (Telemark)', t: 'Fjellbygd ved Nisser', la: 59.3260, lo: 8.4848, p: 'P Vrådal sentrum (Eidstod)', pla: 59.3260, plo: 8.4848, open: [110, 270], hor: 10, exp: [[170, 230], [20, 60]], ef: .8, lee: .35, grill: 'sjekk', bad: true, ter: 'Fjellsti', uu: false, tip: 'Rett over grensa til Telemark, der Vråvatn møter Nisser. Roholtfjell er det store turmålet; alpinsenter om vinteren.' },
   // ---- Østre Agder
   { id: 'epl', n: 'Epleviktangen', a: 'Tvedestrand', t: 'Badeplass', la: 58.6108, lo: 8.9486, p: 'Parkering ved badeplassen', pla: 58.6120, plo: 8.9470, open: [90, 260], hor: 5, exp: [[100, 240]], ef: .7, lee: .35, grill: 'sjekk', bad: true, ter: 'Sti', uu: false, tip: 'Badeplass i Tvedestrand.' },
   { id: 'ris', n: 'Risør', a: 'Risør', t: 'Sørlandsby og skjærgård', la: 58.7206, lo: 9.2342, p: 'Parkering i sentrum', pla: 58.7215, plo: 9.2320, open: [80, 260], hor: 6, exp: [[90, 230]], ef: .7, lee: .35, grill: 'sjekk', bad: true, ter: 'Variert', uu: true, tip: '«Den hvite by» – korte turer til Vakthusheia og friområdet Urheia like ved sentrum.' }
@@ -65,11 +70,12 @@ export const SPOTS = [
 // Utsnitt for hurtigknapper: [vest, sør, øst, nord]
 export const AREAS = {
   alle: { label: 'Hele Agder', b: [6.15, 57.95, 9.3, 59.7] },
-  lister: { label: 'Lister og Sirdal', b: [6.15, 57.95, 7.15, 58.95] },
+  lister: { label: 'Lister og Sirdal', b: [6.15, 57.95, 7.15, 59.1] },
   vest: { label: 'Lindesnes og Mandal', b: [6.98, 57.96, 7.62, 58.2] },
   krs: { label: 'Kristiansand', b: [7.56, 58.0, 8.2, 58.32] },
   ost: { label: 'Lillesand til Risør', b: [8.1, 58.2, 9.3, 58.8] },
-  setes: { label: 'Setesdal og heiene', b: [7.0, 58.5, 8.0, 59.7] }
+  setes: { label: 'Setesdal og heiene', b: [7.0, 58.5, 8.0, 59.7] },
+  vrad: { label: 'Vrådal', b: [8.25, 59.22, 8.7, 59.42] }
 }
 
 export const CENTER = { la: 58.146, lo: 7.995 };
