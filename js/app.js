@@ -3,6 +3,7 @@ import { sunPos, dayInfo } from './sun.js';
 import { loadForecasts, wxAt, lastTime, symText } from './weather.js';
 import { loadDEM, pointShadow, DEM_URL } from './dem.js';
 import { UT_TOURS } from './ut.js';
+import { loadAir, airAt } from './air.js';
 
 const $ = (id) => document.getElementById(id);
 const R = Math.PI / 180;
@@ -30,6 +31,7 @@ function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Num
 let FC = {};          // værvarsel per spot-id (+ 'center')
 let fcState = 'loading'; // loading | ok | partial | fail
 let dem = null;
+let AQ = null; // luftkvalitet sentrum
 
 /* ---------- beregninger ---------- */
 function sunAt(s, h) {
@@ -303,7 +305,8 @@ function drawSunline() {
 }
 function drawWxNow() {
   const fc = FC.center, w = fc ? wxAt(fc, new Date()) : null;
-  $('wxNow').innerHTML = w ? `<b>${Math.round(w.temp)}°</b>${esc(symText(w.sym) || '')}<small>Vind ${num(w.ws)} m/s ${dirName(w.wd)}<span class="wide"> · Sentrum</span></small>`
+  const aq = airAt(AQ, new Date());
+  $('wxNow').innerHTML = w ? `<b>${Math.round(w.temp)}°</b>${esc(symText(w.sym) || '')}<small>Vind ${num(w.ws)} m/s ${dirName(w.wd)}${aq ? ` · Luft: ${aq.label.toLowerCase()}` : ''}<span class="wide"> · Sentrum</span></small>`
     : fcState === 'loading' ? 'Henter vær …' : '<small>Ingen værdata</small>';
   const sum = $('wxsrcSum');
   if (st.manual) sum.textContent = `Egen vind: ${num(st.mws)} m/s fra ${dirName(st.mwd)} (varselet er slått av)`;
@@ -335,7 +338,9 @@ function drawList(di) {
   let msg = '';
   if (c.alt <= 0) msg = `Sola er nede kl. ${fmtH(st.hour)}.${di.rise !== null ? ` Den står opp ${fmtH(di.rise)} og går ned ${fmtH(di.set)}.` : ''} Lune og lettgåtte steder kommer øverst.`;
   else if (di.max.alt < 15) msg = `Lav vintersol (maks ${Math.round(di.max.alt)}°): heier og åser kaster lange skygger – se de mørke feltene i kartet. Åpne svaberg og strender mot sør får mest sol.`;
-  const fail = fcState === 'fail' && !st.manual ? '<div class="msg warn">Fikk ikke kontakt med Meteorologisk institutt. Vind er satt manuelt – åpne «Værdata» over for å justere.</div>' : '';
+  const aqx = airAt(AQ, mk(st.hour));
+  const airMsg = aqx && aqx.lvl >= 2 ? `<div class="msg warn">Luftkvalitet i byen kl. ${fmtH(st.hour)}: <b>${aqx.label.toLowerCase()} forurensning</b> (varsel fra Meteorologisk institutt). Turer utenfor sentrum, i skog eller ved sjøen er bedre nå – særlig for barn og deg med astma.</div>` : '';
+  const fail = airMsg + (fcState === 'fail' && !st.manual ? '<div class="msg warn">Fikk ikke kontakt med Meteorologisk institutt. Vind er satt manuelt – åpne «Værdata» over for å justere.</div>' : '');
   if (m === 'meet') {
     const mm = st.act === 'tur' ? 'best' : st.act;
     const res = SPOTS.map((s) => ({ s, w: bestWin(s, mm), wk: walk(s) })).filter((r) => r.w && r.wk.m <= st.maxWalk).sort((a, b) => b.w.v - a.w.v).slice(0, 4);
@@ -392,6 +397,8 @@ function openSheet(id) {
     <dt>Sol nå</dt><dd>${sc.su.k}${sc.su.p.alt > 0 ? ` (sola ${Math.round(sc.su.p.alt)}° over horisonten i ${dirName(sc.su.p.az)})` : ''}</dd>
     <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
     ${w ? `<dt>Vær</dt><dd>${Math.round(w.temp)}° · ${esc(symText(w.sym) || '')} · skydekke ${Math.round(w.cloud)} %${w.pr > 0 ? ` · ${num(w.pr)} mm/t` : ''}</dd>` : ''}
+    ${(() => { const a = airAt(AQ, mk(st.hour)); return a ? `<dt>Luft (byen)</dt><dd><span class="aqdot" style="background:${a.color}"></span>${a.label} forurensning${a.pm25 != null ? ` · PM2,5 ${Math.round(a.pm25)} µg/m³` : ''}</dd>` : ''; })()}
+    ${s.vern ? `<dt>Vern i nærheten</dt><dd>${s.vern.map((v) => `<a href="https://faktaark.naturbase.no/?id=${v.id}" target="_blank" rel="noopener">${esc(v.n)}</a> (${esc(v.f)})`).join(', ')}<br><span class="note">Egne regler kan gjelde, f.eks. for bål, ferdsel og hund. Se faktaarket.</span></dd>` : ''}
     <dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>
     <dt>Beste tid</dt><dd>${bw ? `${fmtH(bw.h)}–${fmtH(bw.h + 2)} (${bw.v}/100)` : '–'}</dd></dl>
     <h3>Time for time</h3>
@@ -522,4 +529,5 @@ initWind();
 initMap();
 refreshWeather(false);
 initDEM();
+loadAir(CENTER.la, CENTER.lo).then((a) => { AQ = a; renderAll(); }).catch(() => {});
 setInterval(() => { if (!document.hidden && !st.manual) refreshWeather(false); }, 15 * 60 * 1000);

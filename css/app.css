@@ -133,3 +133,5 @@ textarea { width: 100%; min-height: 84px; font: 16px Barlow, sans-serif; border:
 .chips { margin-bottom: 10px; }
 .chips button { background: var(--chip); color: var(--ink); box-shadow: none; min-height: 44px; }
 .chips button.on { background: var(--blue); color: #fff; }
+
+.aqdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
