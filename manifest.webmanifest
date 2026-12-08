@@ -1,0 +1,18 @@
+{
+  "name": "Turvær Kristiansand",
+  "short_name": "Turvær",
+  "description": "Sol, skygge, vind og turforhold i hele Kristiansand kommune – 3D-kart med værdata fra Yr/MET.",
+  "lang": "nb",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#1d5a78",
+  "theme_color": "#1d5a78",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" },
+    { "src": "icons/icon.svg", "sizes": "any", "type": "image/svg+xml" }
+  ]
+}

@@ -1,0 +1,480 @@
+import { SPOTS, AREAS, DEM_BBOX, CENTER } from './spots.js';
+import { sunPos, dayInfo } from './sun.js';
+import { loadForecasts, wxAt, lastTime, symText } from './weather.js';
+import { loadDEM, pointShadow, DEM_URL } from './dem.js';
+
+const $ = (id) => document.getElementById(id);
+const R = Math.PI / 180;
+const DIRS = ['N', 'NØ', 'Ø', 'SØ', 'S', 'SV', 'V', 'NV'];
+const DAYN = ['søn', 'man', 'tir', 'ons', 'tor', 'fre', 'lør'];
+const pad = (n) => String(n).padStart(2, '0');
+const ds = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const fmtH = (h) => { const m = Math.round(h * 60); return `${pad(Math.floor(m / 60) % 24)}:${pad(m % 60)}`; };
+const num = (v, d = 1) => v.toFixed(d).replace('.', ',');
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const inSec = (a, [a1, a2]) => (a1 <= a2 ? a >= a1 && a <= a2 : a >= a1 || a <= a2);
+const dirName = (d) => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
+function km(a, b, c, d) { const x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return Math.sqrt(x * x + y * y) * 6371; }
+const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k, m: Math.max(1, Math.round(k / 4.5 * 60)) }; };
+
+/* ---------- tilstand ---------- */
+const now0 = new Date();
+const st = { date: ds(now0), hour: clampHour(now0.getHours() + Math.round(now0.getMinutes() / 15) / 4), mode: 'best', act: 'tur', maxWalk: 20,
+  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, me: null, area: 'alle' };
+try { Object.assign(st, JSON.parse(localStorage.getItem('turvaer:v2') || '{}'), { date: st.date, hour: st.hour, me: null }); } catch { /* ok */ }
+function clampHour(h) { return Math.min(23, Math.max(5, h)); }
+const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d })); } catch { /* ok */ } };
+function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Number); return new Date(y, m - 1, d, 0, Math.round(h * 60)); }
+
+let FC = {};          // værvarsel per spot-id (+ 'center')
+let fcState = 'loading'; // loading | ok | partial | fail
+let dem = null;
+
+/* ---------- beregninger ---------- */
+function sunAt(s, h) {
+  const p = sunPos(mk(h), s.la, s.lo);
+  if (p.alt <= -0.833) return { v: 0, k: 'Mørkt', c: '#5d6b72', p };
+  if (p.alt <= 0.5) return { v: 0, k: 'Skumring', c: '#8a9aa2', p };
+  let v = 0, k = 'Skygge', c = '#8a9aa2';
+  const terr = dem && pointShadow(dem, s.lo, s.la, p.az, p.alt);
+  if (terr) k = 'Skygge fra terreng';
+  else if (inSec(p.az, s.open) && p.alt > s.hor) { v = 1; k = 'Sol'; c = '#f2b705'; }
+  else if (inSec(p.az, s.open) && p.alt > s.hor - 4) { v = .5; k = 'Halvskygge'; c = '#f7dd85'; }
+  const w = wx(s, h);
+  if (w && v > 0 && w.cloud != null) {
+    if (w.cloud >= 85) { v *= .2; k = 'Overskyet'; c = '#b9c3c8'; }
+    else if (w.cloud >= 50) { v *= .6; k = v >= .5 ? 'Delvis sol' : 'Halvskygge'; c = '#f7dd85'; }
+  }
+  return { v, k, c, p };
+}
+function wx(s, h) { return st.manual ? null : wxAt(FC[s.id], mk(h)); }
+function windAt(s, h) {
+  const w = wx(s, h);
+  const wd = w ? w.wd : st.mwd, ws = w ? w.ws : st.mws;
+  const open = s.exp.some((r) => inSec(wd, r));
+  return { eff: ws * (open ? s.ef : s.lee), ws, wd, open, src: w ? 'met' : 'manuell', w };
+}
+const windWord = (e) => (e < 2 ? 'stille' : e < 5 ? 'lett bris' : e < 8 ? 'friskt' : 'mye vind');
+function score(s, h, mode) {
+  if (mode === 'grill' && s.grill === 'nei') return null;
+  if (mode === 'bad' && !s.bad) return null;
+  const su = sunAt(s, h), wi = windAt(s, h), wk = walk(s), w = wi.w;
+  let wp = 35 * Math.max(0, 1 - wi.eff / 9);
+  if (mode === 'grill') wp = wi.eff <= 5 ? 35 : Math.max(0, 35 - (wi.eff - 5) * 8);
+  const walkP = 20 * Math.max(0, 1 - wk.m / 40);
+  let t = mode === 'bad' ? su.v * 55 + wp * .8 + walkP : su.v * 45 + wp + walkP;
+  if (su.k === 'Mørkt' || su.k === 'Skumring') t *= .35;
+  if (w && w.pr > .2) t -= Math.min(30, 12 + w.pr * 8);
+  if (mode === 'bad' && w && w.temp < 15) t -= (15 - w.temp) * 2;
+  return { t: Math.max(0, Math.min(100, Math.round(t))), su, wi, wk, w };
+}
+function bestWin(s, mode) {
+  let best = null;
+  for (let h = 7; h <= 21; h += .5) {
+    let sum = 0, n = 0;
+    for (let k = 0; k <= 2; k += .5) { const sc = score(s, h + k, mode); if (!sc) return null; sum += sc.t; n++; }
+    if (!best || sum / n > best.v) best = { h, v: Math.round(sum / n) };
+  }
+  return best;
+}
+
+/* ---------- kart ---------- */
+const TOPO = 'https://cache.kartverket.no/v1/wmts/1.0.0/topo/default/webmercator/{z}/{y}/{x}.png';
+const GRAY = 'https://cache.kartverket.no/v1/wmts/1.0.0/topograatone/default/webmercator/{z}/{y}/{x}.png';
+const OSM = 'https://tile.openstreetmap.org/{z}/{x}/{y}.png';
+const BASES = { topo: 'Topo', gray: 'Gråtone', osm: 'OSM' };
+let map = null, mapReady = false, markers = {}, meMarker = null;
+
+function hasWebGL() { try { const c = document.createElement('canvas'); return !!(c.getContext('webgl2') || c.getContext('webgl')); } catch { return false; } }
+
+function initMap() {
+  if (!window.maplibregl || !hasWebGL()) { $('mapMsg').textContent = 'Kartet krever WebGL, som ikke er tilgjengelig her. Listen under fungerer likevel.'; return; }
+  const style = {
+    version: 8,
+    sources: {
+      topo: { type: 'raster', tiles: [TOPO], tileSize: 256, maxzoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' },
+      gray: { type: 'raster', tiles: [GRAY], tileSize: 256, maxzoom: 18, attribution: '© <a href="https://www.kartverket.no/">Kartverket</a>' },
+      osm: { type: 'raster', tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
+      dem: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terreng: AWS Terrain Tiles' },
+      demh: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
+      walk: { type: 'geojson', data: walkLines() }
+    },
+    layers: [
+      { id: 'bg', type: 'background', paint: { 'background-color': '#cfdde3' } },
+      ...Object.keys(BASES).map((k) => ({ id: 'base-' + k, type: 'raster', source: k, layout: { visibility: k === st.base ? 'visible' : 'none' } })),
+      { id: 'hill', type: 'hillshade', source: 'demh', paint: { 'hillshade-shadow-color': '#0d2430', 'hillshade-highlight-color': '#fff6d8', 'hillshade-accent-color': '#0d2430', 'hillshade-exaggeration': .35, 'hillshade-illumination-anchor': 'map', 'hillshade-illumination-direction': 200 } },
+      { id: 'walk', type: 'line', source: 'walk', paint: { 'line-color': '#14232b', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': .75 } }
+    ],
+    sky: skyFor(10)
+  };
+  const b = AREAS.alle.b;
+  map = new maplibregl.Map({ container: 'map', style, bounds: [[b[0], b[1]], [b[2], b[3]]], fitBoundsOptions: { padding: 20 }, pitch: st.is3d ? 55 : 0, bearing: st.is3d ? -15 : 0,
+    maxPitch: 75, antialias: false, attributionControl: { compact: true }, dragRotate: true, touchPitch: true, fadeDuration: 150 });
+  map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'top-right');
+  map.touchZoomRotate.enableRotation();
+  let baseErr = 0;
+  map.on('error', (e) => {
+    if (e && e.sourceId && e.sourceId === st.base && st.base !== 'osm' && ++baseErr > 6) { baseErr = 0; setBase('osm'); }
+  });
+  map.on('load', () => {
+    mapReady = true; $('mapMsg').hidden = true;
+    if (st.is3d) map.setTerrain({ source: 'dem', exaggeration: 1.5 });
+    addMarkers(); drawAll(); onZoom();
+  });
+  map.on('zoom', onZoom);
+  map.on('rotate', () => windCanvas.dirty = true);
+}
+function onZoom() { if (map) $('map').classList.toggle('hide-names', map.getZoom() < 10.2); }
+function walkLines() {
+  return { type: 'FeatureCollection', features: SPOTS.map((s) => ({ type: 'Feature', properties: { id: s.id }, geometry: { type: 'LineString', coordinates: [[s.plo, s.pla], [s.lo, s.la]] } })) };
+}
+function skyFor(alt) {
+  if (alt <= -6) return { 'sky-color': '#0b1a2a', 'horizon-color': '#1d3346', 'fog-color': '#0e1c26', 'sky-horizon-blend': .6, 'horizon-fog-blend': .6, 'fog-ground-blend': .7 };
+  if (alt <= 6) return { 'sky-color': '#3d5f8c', 'horizon-color': '#f2a65a', 'fog-color': '#d7b08a', 'sky-horizon-blend': .7, 'horizon-fog-blend': .5, 'fog-ground-blend': .6 };
+  return { 'sky-color': '#79b2de', 'horizon-color': '#e9f2f7', 'fog-color': '#e1ebf0', 'sky-horizon-blend': .5, 'horizon-fog-blend': .5, 'fog-ground-blend': .6 };
+}
+function setBase(k) {
+  st.base = k; save(); $('tBase').textContent = 'Kart: ' + BASES[k];
+  if (!mapReady) return;
+  for (const b of Object.keys(BASES)) map.setLayoutProperty('base-' + b, 'visibility', b === k ? 'visible' : 'none');
+  drawAll();
+}
+function addMarkers() {
+  for (const s of SPOTS) {
+    const pk = document.createElement('div'); pk.className = 'pk'; pk.textContent = 'P'; pk.title = s.p;
+    new maplibregl.Marker({ element: pk }).setLngLat([s.plo, s.pla]).addTo(map);
+  }
+  for (const s of SPOTS) {
+    const el = document.createElement('div');
+    el.className = 'mk'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', s.n);
+    el.innerHTML = `<svg class="arr" viewBox="0 0 44 44"><g><line x1="22" y1="22" x2="22" y2="4" stroke="#1d5a78" stroke-width="3" stroke-linecap="round"/><path d="M16 9 L22 1 L28 9 Z" fill="#1d5a78"/></g></svg><div class="dot"></div><div class="nm">${esc(s.n.split(' – ')[0].replace('Songdalselva ved ', ''))}</div>`;
+    el.addEventListener('click', (e) => { e.stopPropagation(); openSheet(s.id); });
+    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(s.id); } });
+    markers[s.id] = new maplibregl.Marker({ element: el }).setLngLat([s.lo, s.la]).addTo(map);
+  }
+}
+function drawMarkers() {
+  if (!mapReady) return;
+  for (const s of SPOTS) {
+    const sc = score(s, st.hour, 'best'), el = markers[s.id].getElement();
+    el.querySelector('.dot').style.background = sc.su.c;
+    el.classList.toggle('windy', sc.wi.eff > 7);
+    const g = el.querySelector('.arr g'), len = Math.min(1, .35 + sc.wi.eff / 10);
+    g.setAttribute('transform', `rotate(${(sc.wi.wd + 180) % 360} 22 22) translate(22 22) scale(${len}) translate(-22 -22)`);
+    el.querySelector('.arr').style.opacity = sc.wi.eff < .5 ? 0 : 1;
+  }
+}
+
+/* --- skygger fra terrenget --- */
+let worker = null, shadeId = 0, shadeTimer = 0, shadeUrl = null;
+async function initDEM() {
+  try {
+    dem = await loadDEM(DEM_BBOX, 10);
+    worker = new Worker('js/shadow-worker.js');
+    worker.postMessage({ type: 'init', W: dem.W, H: dem.H, h: dem.h, ps: dem.ps, maxH: dem.maxH });
+    worker.onmessage = onShade;
+    renderAll();
+  } catch (e) { console.warn('Høydedata utilgjengelig', e); }
+}
+function requestShade() {
+  clearTimeout(shadeTimer);
+  shadeTimer = setTimeout(() => {
+    if (!worker || !dem) return;
+    const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+    worker.postMessage({ type: 'shade', id: ++shadeId, az: p.az, alt: p.alt });
+  }, 120);
+}
+function onShade(e) {
+  const { id, W, H, buf } = e.data;
+  if (id !== shadeId || !mapReady) return;
+  const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
+  cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
+  cv.toBlob((blob) => {
+    if (!blob || id !== shadeId) return;
+    const url = URL.createObjectURL(blob);
+    const src = map.getSource('shade');
+    if (src) src.updateImage({ url, coordinates: dem.coords });
+    else {
+      map.addSource('shade', { type: 'image', url, coordinates: dem.coords });
+      map.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'walk');
+    }
+    if (shadeUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(shadeUrl), 2000);
+    shadeUrl = url;
+  }, 'image/png');
+}
+function drawLight() {
+  if (!mapReady) return;
+  const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  const night = p.alt <= -0.833, dusk = p.alt < 4;
+  map.setPaintProperty('hill', 'hillshade-illumination-direction', p.az);
+  map.setPaintProperty('hill', 'hillshade-exaggeration', night ? .15 : Math.min(.75, .3 + (1 - Math.min(p.alt, 50) / 50) * .45));
+  for (const k of Object.keys(BASES)) {
+    map.setPaintProperty('base-' + k, 'raster-brightness-max', night ? .38 : dusk ? .8 : 1);
+    map.setPaintProperty('base-' + k, 'raster-saturation', night ? -.5 : 0);
+  }
+  if (map.getLayer('shade')) map.setLayoutProperty('shade', 'visibility', p.alt > 0 ? 'visible' : 'none');
+  try { map.setSky(skyFor(p.alt)); } catch { /* eldre motor */ }
+  if (p.alt > 0) requestShade();
+}
+
+/* --- solkompass --- */
+function drawDial() {
+  const [y, m, d] = st.date.split('-').map(Number), cx = 60, cy = 60, RR = 44;
+  let pts = [];
+  for (let i = 0; i <= 1440; i += 10) {
+    const p = sunPos(new Date(y, m - 1, d, 0, i), CENTER.la, CENTER.lo);
+    if (p.alt > 0) { const r = RR * (90 - p.alt) / 90; pts.push(`${(cx + r * Math.sin(p.az * R)).toFixed(1)},${(cy - r * Math.cos(p.az * R)).toFixed(1)}`); }
+  }
+  const c = sunPos(mk(st.hour), CENTER.la, CENTER.lo), rc = RR * (90 - Math.max(c.alt, 0)) / 90;
+  const brg = map ? map.getBearing() : 0;
+  $('dial').innerHTML = `<circle cx="60" cy="60" r="58" fill="rgba(255,255,255,.93)"/><g transform="rotate(${-brg} 60 60)">
+    <circle cx="60" cy="60" r="${RR}" fill="none" stroke="#c9d3d6"/><circle cx="60" cy="60" r="${RR * 2 / 3}" fill="none" stroke="#c9d3d6" stroke-dasharray="3 3"/>
+    ${['N', 'Ø', 'S', 'V'].map((t, i) => `<text x="${cx + Math.sin(i * 90 * R) * 51}" y="${cy - Math.cos(i * 90 * R) * 51 + 4}" text-anchor="middle" font-size="11" font-weight="700" fill="${t === 'N' ? '#d2452b' : '#566870'}" font-family="Barlow,sans-serif">${t}</text>`).join('')}
+    ${pts.length ? `<polyline points="${pts.join(' ')}" fill="none" stroke="#f2b705" stroke-width="4" stroke-linecap="round"/>` : ''}
+    ${c.alt > 0 ? `<circle cx="${cx + rc * Math.sin(c.az * R)}" cy="${cy - rc * Math.cos(c.az * R)}" r="7" fill="#f2b705" stroke="#fff" stroke-width="2.5"/>` : ''}</g>
+    ${c.alt > 0 ? '' : '<text x="60" y="64" text-anchor="middle" font-size="12" font-weight="600" fill="#566870" font-family="Barlow,sans-serif">Sola er nede</text>'}`;
+}
+
+/* --- vindstriper --- */
+const windCanvas = { el: null, ctx: null, parts: [], dirty: true, running: false };
+function initWind() {
+  const el = $('windfx'); windCanvas.el = el; windCanvas.ctx = el.getContext('2d');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const resize = () => { const r = el.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); el.width = r.width * dpr; el.height = r.height * dpr; windCanvas.ctx.setTransform(dpr, 0, 0, dpr, 0, 0); windCanvas.w = r.width; windCanvas.h = r.height; };
+  new ResizeObserver(resize).observe(el); resize();
+  for (let i = 0; i < 90; i++) windCanvas.parts.push({ x: Math.random(), y: Math.random(), a: Math.random() * 120 });
+  if (reduce) return;
+  let last = performance.now();
+  const tick = (t) => {
+    const dt = Math.min(50, t - last) / 1000; last = t;
+    if (!document.hidden) stepWind(dt);
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+function stepWind(dt) {
+  const { ctx, w, h, parts } = windCanvas; if (!ctx || !w) return;
+  const c = { id: 'center', ...CENTER, exp: [[0, 360]], ef: 1, lee: 1 };
+  const wi = windAt(c, st.hour);
+  ctx.clearRect(0, 0, w, h);
+  if (wi.ws < .5) return;
+  const brg = map ? map.getBearing() : 0, to = ((wi.wd + 180 - brg) % 360) * R;
+  const vx = Math.sin(to), vy = -Math.cos(to), sp = 18 + wi.ws * 9, len = 14 + wi.ws * 2.2;
+  ctx.lineCap = 'round'; ctx.lineWidth = 1.6;
+  for (const p of parts) {
+    p.x += vx * sp * dt / w; p.y += vy * sp * dt / h; p.a += dt * 60;
+    if (p.x < -.05 || p.x > 1.05 || p.y < -.05 || p.y > 1.05 || p.a > 160) { p.x = Math.random(); p.y = Math.random(); p.a = 0; }
+    const al = Math.sin(Math.min(1, p.a / 160) * Math.PI) * Math.min(.75, .25 + wi.ws / 14);
+    const x = p.x * w, y = p.y * h;
+    ctx.strokeStyle = `rgba(255,255,255,${al})`;
+    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - vx * len, y - vy * len); ctx.stroke();
+  }
+}
+
+/* ---------- panel ---------- */
+function drawDays() {
+  const today = new Date(); today.setHours(12, 0, 0, 0);
+  const maxT = lastTime(FC.center) || (Date.now() + 8.5 * 864e5);
+  let html = '';
+  for (let i = 0; i < 10; i++) {
+    const d = new Date(today); d.setDate(today.getDate() + i);
+    if (i > 1 && d.valueOf() > maxT + 864e5) break;
+    const lbl = i === 0 ? 'I dag' : i === 1 ? 'I morgen' : DAYN[d.getDay()][0].toUpperCase() + DAYN[d.getDay()].slice(1);
+    html += `<button type="button" data-d="${ds(d)}" class="${ds(d) === st.date ? 'on' : ''}">${lbl}<small>${d.getDate()}.${d.getMonth() + 1}.</small></button>`;
+  }
+  $('days').innerHTML = html;
+}
+function drawSunline() {
+  const [y, m, d] = st.date.split('-').map(Number), di = dayInfo(y, m, d, CENTER.la, CENTER.lo);
+  $('sunline').innerHTML = di.rise === null ? '<span>Ingen sol denne dagen</span>'
+    : `<span>Soloppgang <b>${fmtH(di.rise)}</b></span><span>Solnedgang <b>${fmtH(di.set)}</b></span><span>Høyeste sol <b>${Math.round(di.max.alt)}°</b> kl. ${fmtH(di.max.h)}</span>`;
+  return di;
+}
+function drawWxNow() {
+  const fc = FC.center, w = fc ? wxAt(fc, new Date()) : null;
+  $('wxNow').innerHTML = w ? `<b>${Math.round(w.temp)}°</b>${esc(symText(w.sym) || '')}<small>Vind ${num(w.ws)} m/s ${dirName(w.wd)}<span class="wide"> · Sentrum</span></small>`
+    : fcState === 'loading' ? 'Henter vær …' : '<small>Ingen værdata</small>';
+  const sum = $('wxsrcSum');
+  if (st.manual) sum.textContent = `Egen vind: ${num(st.mws)} m/s fra ${dirName(st.mwd)} (varselet er slått av)`;
+  else if (fcState === 'loading') sum.textContent = 'Værdata: henter fra Meteorologisk institutt …';
+  else if (fcState === 'fail') sum.textContent = 'Fikk ikke hentet værvarsel – trykk her for å sette vind selv';
+  else {
+    const t = fc && fc.upd ? new Date(fc.upd) : null;
+    sum.textContent = `Værdata fra Meteorologisk institutt / Yr${t ? ` · varsel ${pad(t.getHours())}:${pad(t.getMinutes())}` : ''}${fc && fc.fresh === false ? ' (lagret)' : ''} · Endre`;
+  }
+  $('manual').checked = st.manual;
+  document.querySelectorAll('#wd .btn').forEach((b) => b.classList.toggle('on', +b.dataset.d === st.mwd));
+  $('ws').value = st.mws; $('wv').textContent = `${num(st.mws)} m/s`;
+}
+function badges(sc, s) {
+  const w = sc.w;
+  return `<span class="${sc.su.k === 'Sol' ? 's1' : /Halv|Delvis/.test(sc.su.k) ? 's2' : ''}">${sc.su.k}</span>`
+    + `<span class="${sc.wi.eff > 7 ? 'w3' : ''}">Vind ${num(sc.wi.eff)} m/s</span>`
+    + (w ? `<span>${Math.round(w.temp)}°</span>` : '')
+    + (w && w.pr > .1 ? `<span class="rain">${num(w.pr)} mm/t</span>` : '')
+    + `<span>${sc.wk.m} min fra P</span>`
+    + (st.me ? `<span>${num(km(st.me[1], st.me[0], s.pla, s.plo), 1)} km unna</span>` : '')
+    + (s.grill === 'egnet' ? '<span>Grill: egnet</span>' : s.grill === 'sjekk' ? '<span>Grill: sjekk skilt</span>' : '');
+}
+function card(s, sc, extra = '') {
+  return `<button class="card" type="button" data-id="${s.id}"><div class="meta"><span>${esc(s.a)} · ${esc(s.t)}</span><b>${sc.t}</b></div><h3>${esc(s.n)}</h3><div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>${extra}</button>`;
+}
+function drawList(di) {
+  const m = st.mode, out = $('out'), c = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  let msg = '';
+  if (c.alt <= 0) msg = `Sola er nede kl. ${fmtH(st.hour)}.${di.rise !== null ? ` Den står opp ${fmtH(di.rise)} og går ned ${fmtH(di.set)}.` : ''} Lune og lettgåtte steder kommer øverst.`;
+  else if (di.max.alt < 15) msg = `Lav vintersol (maks ${Math.round(di.max.alt)}°): heier og åser kaster lange skygger – se de mørke feltene i kartet. Åpne svaberg og strender mot sør får mest sol.`;
+  const fail = fcState === 'fail' && !st.manual ? '<div class="msg warn">Fikk ikke kontakt med Meteorologisk institutt. Vind er satt manuelt – åpne «Værdata» over for å justere.</div>' : '';
+  if (m === 'meet') {
+    const mm = st.act === 'tur' ? 'best' : st.act;
+    const res = SPOTS.map((s) => ({ s, w: bestWin(s, mm), wk: walk(s) })).filter((r) => r.w && r.wk.m <= st.maxWalk).sort((a, b) => b.w.v - a.w.v).slice(0, 4);
+    out.innerHTML = `${fail}<div class="meet"><div class="seg" id="acts">${['tur', 'grill', 'bad'].map((a) => `<button type="button" data-act="${a}" class="${st.act === a ? 'on' : ''}">${a === 'tur' ? 'Tur' : a === 'grill' ? 'Grill' : 'Sol og bad'}</button>`).join('')}</div>
+      <div class="timerow"><label for="mx">Maks gange fra P</label><output id="mxv">${st.maxWalk} min</output><input type="range" id="mx" min="3" max="40" step="1" value="${st.maxWalk}"></div>
+      <p class="note" style="margin:0">Beste to-timersvindu mellom 07 og 23 for valgt dag, med sol, terrengskygge og værvarsel.</p></div>
+      <div class="list">${res.length ? res.map((r) => { const sc = score(r.s, r.w.h + 1, mm); return card(r.s, sc, `<p class="when"><b>Møt kl. ${fmtH(r.w.h)}–${fmtH(r.w.h + 2)}</b> på ${esc(r.s.p)}, ${r.wk.m} min gange (${num(r.wk.k)} km).</p>`); }).join('') : '<p>Ingen steder innenfor valgt gangtid. Øk maks gange.</p>'}</div>`;
+    return;
+  }
+  let res = SPOTS.map((s) => ({ s, sc: score(s, st.hour, m === 'all' ? 'best' : m) })).filter((r) => r.sc);
+  if (m === 'all') res.sort((a, b) => st.me ? km(st.me[1], st.me[0], a.s.pla, a.s.plo) - km(st.me[1], st.me[0], b.s.pla, b.s.plo) : a.s.n.localeCompare(b.s.n, 'nb'));
+  else res.sort((a, b) => b.sc.t - a.sc.t);
+  out.innerHTML = fail + (msg ? `<div class="msg">${msg}</div>` : '')
+    + (m === 'grill' ? '<div class="msg">Lite vind er best for grilling; over 8 m/s frarådes det. Husk bålforbudet i og nær skog 15. april–15. september.</div>' : '')
+    + `<div class="list">${res.map((r) => card(r.s, r.sc)).join('')}</div>`;
+}
+
+/* ---------- detaljark ---------- */
+function openSheet(id) {
+  const s = SPOTS.find((x) => x.id === id); if (!s) return;
+  const sc = score(s, st.hour, 'best'), wk = walk(s), bw = bestWin(s, 'best');
+  const hrs = []; for (let h = 6; h <= 22; h++) hrs.push({ h, su: sunAt(s, h + .5), wi: windAt(s, h + .5) });
+  const [y, m, d] = st.date.split('-');
+  const inv = `Tur til ${s.n} ${d}.${m}.? Vi møtes kl. ${bw ? fmtH(bw.h) : fmtH(st.hour)} på ${s.p} – ca. ${wk.m} min å gå (${num(wk.k)} km).`;
+  const w = sc.w;
+  $('sheetPan').innerHTML = `<div class="row between"><span class="note">${esc(s.a)} · ${esc(s.t)}</span><button class="btn" type="button" data-close>Lukk</button></div>
+    <h2 id="shT">${esc(s.n)}</h2><div class="bd">${badges(sc, s)}</div><p>${esc(s.tip)}</p>
+    <dl><dt>Parkering</dt><dd>${esc(s.p)}</dd>
+    <dt>Gange</dt><dd>ca. ${num(wk.k)} km, ${wk.m} min · ${esc(s.ter)}</dd>
+    <dt>Tilgjengelig</dt><dd>${s.uu ? 'Lettgått, egnet for vogn' : 'Ikke tilrettelagt for rullestol/vogn'}</dd>
+    <dt>Sol nå</dt><dd>${sc.su.k}${sc.su.p.alt > 0 ? ` (sola ${Math.round(sc.su.p.alt)}° over horisonten i ${dirName(sc.su.p.az)})` : ''}</dd>
+    <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
+    ${w ? `<dt>Vær</dt><dd>${Math.round(w.temp)}° · ${esc(symText(w.sym) || '')} · skydekke ${Math.round(w.cloud)} %${w.pr > 0 ? ` · ${num(w.pr)} mm/t` : ''}</dd>` : ''}
+    <dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>
+    <dt>Beste tid</dt><dd>${bw ? `${fmtH(bw.h)}–${fmtH(bw.h + 2)} (${bw.v}/100)` : '–'}</dd></dl>
+    <h3>Time for time</h3>
+    <div class="hours"><table><tr><th>Kl.</th>${hrs.map((x) => `<td>${pad(x.h)}</td>`).join('')}</tr>
+    <tr><th>Sol</th>${hrs.map((x) => `<td><span class="c" title="${x.su.k}" style="background:${x.su.c}"></span></td>`).join('')}</tr>
+    <tr><th>Vind</th>${hrs.map((x) => `<td style="${x.wi.eff > 7 ? 'color:#d2452b;font-weight:700' : ''}">${Math.round(x.wi.eff)}</td>`).join('')}</tr>
+    <tr><th>Temp</th>${hrs.map((x) => `<td>${x.wi.w ? Math.round(x.wi.w.temp) + '°' : '–'}</td>`).join('')}</tr>
+    <tr><th>Regn</th>${hrs.map((x) => `<td>${x.wi.w && x.wi.w.pr > .05 ? num(x.wi.w.pr) : ''}</td>`).join('')}</tr></table></div>
+    <p class="note">Vind i m/s justert for le. Grå = skygge eller mørkt, gul = sol.</p>
+    <div class="row" style="margin:12px 0"><a class="btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="https://www.google.com/maps/dir/?api=1&destination=${s.pla},${s.plo}" target="_blank" rel="noopener">Veibeskrivelse til P</a>
+    <button class="btn" type="button" id="flyTo">Vis i kartet</button></div>
+    <h3>Inviter turfølget</h3><textarea id="inv">${esc(inv)}</textarea>
+    <div class="row" style="margin-top:8px"><button class="btn" type="button" id="share">Del invitasjon</button><span class="note" id="shareMsg"></span></div>`;
+  $('sheet').hidden = false; $('sheetPan').querySelector('[data-close]').focus();
+  for (const k in markers) markers[k].getElement().classList.toggle('sel', k === id);
+  $('flyTo').onclick = () => { closeSheets(); if (map) map.flyTo({ center: [s.lo, s.la], zoom: 14, pitch: st.is3d ? 62 : 0, duration: 1600 }); };
+  $('share').onclick = async () => {
+    const text = $('inv').value;
+    try { if (navigator.share) { await navigator.share({ text }); return; } await navigator.clipboard.writeText(text); $('shareMsg').textContent = 'Kopiert'; }
+    catch (e) { if (e && e.name === 'AbortError') return; $('inv').select(); $('shareMsg').textContent = 'Marker og kopier teksten'; }
+  };
+}
+function closeSheets() { $('sheet').hidden = true; $('install').hidden = true; }
+
+/* ---------- render ---------- */
+function drawAll() { drawLight(); drawMarkers(); drawDial(); }
+function renderAll() {
+  $('hr').value = st.hour; $('hv').textContent = fmtH(st.hour);
+  document.querySelectorAll('#tabs .tab').forEach((b) => { const on = b.dataset.m === st.mode; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); });
+  document.querySelectorAll('#areas button').forEach((b) => b.classList.toggle('on', b.dataset.a === st.area));
+  $('t3d').setAttribute('aria-pressed', st.is3d); $('t3d').textContent = st.is3d ? '3D' : '2D';
+  $('tBase').textContent = 'Kart: ' + BASES[st.base];
+  drawDays(); const di = drawSunline(); drawWxNow(); drawList(di); drawAll(); save();
+}
+let rafPending = false;
+function renderSoon() { if (rafPending) return; rafPending = true; requestAnimationFrame(() => { rafPending = false; renderAll(); }); }
+
+/* ---------- værdata ---------- */
+async function refreshWeather(force = false) {
+  fcState = 'loading'; drawWxNow();
+  const pts = [{ id: 'center', ...CENTER }, ...SPOTS.map((s) => ({ id: s.id, la: s.la, lo: s.lo }))];
+  const r = await loadForecasts(pts, (o) => { FC = { ...FC, ...o }; renderSoon(); }, force);
+  FC = { ...FC, ...r.data };
+  fcState = r.ok === 0 ? 'fail' : r.fail ? 'partial' : 'ok';
+  renderAll();
+}
+
+/* ---------- hendelser ---------- */
+$('areas').innerHTML = Object.entries(AREAS).map(([k, a]) => `<button type="button" data-a="${k}">${a.label}</button>`).join('');
+$('areas').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-a]'); if (!b || !map) return;
+  st.area = b.dataset.a; const a = AREAS[st.area].b;
+  const cam = map.cameraForBounds([[a[0], a[1]], [a[2], a[3]]], { padding: 30 });
+  if (cam) map.flyTo({ ...cam, pitch: st.is3d ? 55 : 0, bearing: st.is3d ? -15 : 0, duration: 1500 });
+  renderAll();
+});
+$('t3d').addEventListener('click', () => {
+  st.is3d = !st.is3d;
+  if (mapReady) {
+    if (st.is3d) { map.setTerrain({ source: 'dem', exaggeration: 1.5 }); map.easeTo({ pitch: 55, duration: 800 }); }
+    else { map.setTerrain(null); map.easeTo({ pitch: 0, bearing: 0, duration: 800 }); }
+  }
+  renderAll();
+});
+$('tBase').addEventListener('click', () => { const ks = Object.keys(BASES); setBase(ks[(ks.indexOf(st.base) + 1) % ks.length]); });
+$('tSun').addEventListener('click', () => {
+  if (!map) return; const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
+  if (!st.is3d) { st.is3d = true; map.setTerrain({ source: 'dem', exaggeration: 1.5 }); }
+  map.easeTo({ bearing: p.az, pitch: 72, duration: 1400 }); renderAll();
+});
+$('tMe').addEventListener('click', () => {
+  if (!navigator.geolocation) { $('tMe').textContent = 'Ikke støttet'; return; }
+  $('tMe').textContent = 'Finner deg …';
+  navigator.geolocation.getCurrentPosition((pos) => {
+    st.me = [pos.coords.longitude, pos.coords.latitude]; $('tMe').textContent = 'Nær meg';
+    if (map) {
+      if (!meMarker) { const el = document.createElement('div'); el.className = 'me'; meMarker = new maplibregl.Marker({ element: el }); }
+      meMarker.setLngLat(st.me).addTo(map); map.flyTo({ center: st.me, zoom: 11.5, duration: 1400 });
+    }
+    st.mode = 'all'; renderAll();
+  }, () => { $('tMe').textContent = 'Fikk ikke posisjon'; setTimeout(() => ($('tMe').textContent = 'Nær meg'), 2500); }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 300000 });
+});
+$('days').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) { st.date = b.dataset.d; renderAll(); } });
+$('hr').addEventListener('input', (e) => { st.hour = +e.target.value; $('hv').textContent = fmtH(st.hour); renderSoon(); });
+$('now').addEventListener('click', () => { const n = new Date(); st.date = ds(n); st.hour = clampHour(n.getHours() + Math.round(n.getMinutes() / 15) / 4); renderAll(); });
+$('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { st.mode = b.dataset.m; renderAll(); } });
+$('out').addEventListener('click', (e) => {
+  const a = e.target.closest('[data-act]'); if (a) { st.act = a.dataset.act; renderAll(); return; }
+  const c = e.target.closest('.card'); if (c) openSheet(c.dataset.id);
+});
+let mxT = 0;
+$('out').addEventListener('input', (e) => {
+  if (e.target.id !== 'mx') return;
+  st.maxWalk = +e.target.value; $('mxv').textContent = `${st.maxWalk} min`;
+  clearTimeout(mxT); mxT = setTimeout(() => { renderAll(); const m = $('mx'); if (m) m.focus(); }, 300);
+});
+$('wd').innerHTML = DIRS.map((t, i) => `<button class="btn" type="button" data-d="${i * 45}">${t}</button>`).join('');
+$('wd').addEventListener('click', (e) => { const b = e.target.closest('[data-d]'); if (b) { st.mwd = +b.dataset.d; st.manual = true; renderAll(); } });
+$('ws').addEventListener('input', (e) => { st.mws = +e.target.value; st.manual = true; renderSoon(); });
+$('manual').addEventListener('change', (e) => { st.manual = e.target.checked; renderAll(); });
+$('refresh').addEventListener('click', () => { st.manual = false; refreshWeather(true); });
+$('wxNow').addEventListener('click', () => { $('wxsrc').open = true; $('wxsrc').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+document.addEventListener('click', (e) => { if (e.target.matches('.sheet') || e.target.closest('[data-close]')) closeSheets(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
+
+/* PWA */
+let deferred = null;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; $('installNative').hidden = false; });
+$('installBtn').addEventListener('click', () => { $('install').hidden = false; });
+$('installNative').addEventListener('click', async () => { if (deferred) { deferred.prompt(); await deferred.userChoice; deferred = null; closeSheets(); } });
+if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+document.addEventListener('visibilitychange', () => { if (!document.hidden && !st.manual) refreshWeather(false); });
+
+/* start */
+renderAll();
+initWind();
+initMap();
+refreshWeather(false);
+initDEM();
+setInterval(() => { if (!document.hidden && !st.manual) refreshWeather(false); }, 15 * 60 * 1000);

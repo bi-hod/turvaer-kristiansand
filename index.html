@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Turvær Kristiansand</title>
+<meta name="description" content="Finn sol, le og gode turforhold i hele Kristiansand kommune – 3D-kart med solskygger, vind fra Yr/MET, gåavstand fra parkering, grillsteder og møtetips.">
+<meta name="theme-color" content="#1d5a78">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Turvær">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.8.0/dist/maplibre-gl.css">
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="icons/icon.svg" alt="" width="40" height="40">
+    <div><h1>Turvær Kristiansand</h1><p>Sol, le og turforhold i hele kommunen</p></div>
+  </div>
+  <button class="wxnow" id="wxNow" type="button" aria-label="Vær nå">Henter vær …</button>
+  <button class="btn ghost" id="installBtn" type="button">Legg på hjemskjerm</button>
+</header>
+
+<main class="layout">
+  <section class="mapwrap" aria-label="3D-kart">
+    <div id="map"></div>
+    <canvas id="windfx" aria-hidden="true"></canvas>
+    <div class="maptop">
+      <div class="seg" id="areas" role="group" aria-label="Utsnitt"></div>
+    </div>
+    <div class="maptools">
+      <button class="tool" id="t3d" type="button" aria-pressed="true">3D</button>
+      <button class="tool" id="tBase" type="button">Kart: Topo</button>
+      <button class="tool" id="tSun" type="button">Se mot sola</button>
+      <button class="tool" id="tMe" type="button">Nær meg</button>
+    </div>
+    <svg id="dial" viewBox="0 0 120 120" aria-label="Solbane i dag"></svg>
+    <div class="legend"><span><i class="lg sun"></i>Sol</span><span><i class="lg half"></i>Delvis</span><span><i class="lg shade"></i>Skygge</span><span><i class="lg wind"></i>Mye vind</span></div>
+    <div class="maploading" id="mapMsg">Laster 3D-kart …</div>
+  </section>
+
+  <section class="panel">
+    <div class="sunline" id="sunline"></div>
+    <div class="days" id="days" role="group" aria-label="Velg dag"></div>
+    <div class="timerow">
+      <label for="hr">Klokka</label>
+      <output id="hv">12:00</output>
+      <input type="range" id="hr" min="5" max="23" step="0.25">
+      <button class="btn" id="now" type="button">Nå</button>
+    </div>
+    <details class="wxsrc" id="wxsrc">
+      <summary id="wxsrcSum">Værdata: henter fra Meteorologisk institutt …</summary>
+      <div class="wxmanual">
+        <label class="switch"><input type="checkbox" id="manual"> Bruk egen vind i stedet for varselet</label>
+        <div class="compass" id="wd" role="group" aria-label="Vind fra"></div>
+        <div class="timerow"><label for="ws">Styrke</label><output id="wv">4 m/s</output><input type="range" id="ws" min="0" max="16" step="0.5"></div>
+        <button class="btn" id="refresh" type="button">Oppdater varsel</button>
+      </div>
+    </details>
+    <div class="tabs" id="tabs" role="tablist">
+      <button class="tab on" data-m="best" role="tab">Beste nå</button>
+      <button class="tab" data-m="grill" role="tab">Grill</button>
+      <button class="tab" data-m="bad" role="tab">Sol og bad</button>
+      <button class="tab" data-m="meet" role="tab">Møtes</button>
+      <button class="tab" data-m="all" role="tab">Alle steder</button>
+    </div>
+    <div id="out" aria-live="polite"></div>
+
+    <footer class="foot">
+      <p><b>Grill og bål:</b> Fra 15. april til 15. september er det forbudt å gjøre opp ild i eller nær skog og annen utmark uten tillatelse. Grill bare der det er lov og trygt (sand eller stein, stativ – aldri rett på svaberg eller gress), og følg skilting og meldinger fra brannvesenet.</p>
+      <p><b>Slik regnes det:</b> Solas høyde og retning beregnes for valgt tid. Skygger fra terrenget regnes ut fra høydedata; skog og bygg er anslått per sted. Vind, temperatur, skydekke og nedbør kommer fra værvarselet for hvert sted, justert for om stedet ligger åpent eller i le. Gangtid er luftlinje × 1,35 i 4,5 km/t.</p>
+      <p>Plasseringer, parkering og gangtider er omtrentlige – sjekk skilting og kart før du drar.</p>
+      <p class="credits">Værdata: <a href="https://www.yr.no/nb">Meteorologisk institutt / Yr</a> (CC BY 4.0) · Kart: © Kartverket, © OpenStreetMap-bidragsytere · Terreng: AWS Terrain Tiles (Mapzen) · Kartmotor: MapLibre</p>
+    </footer>
+  </section>
+</main>
+
+<div class="sheet" id="sheet" role="dialog" aria-modal="true" aria-labelledby="shT" hidden>
+  <div class="sheetpan" id="sheetPan"></div>
+</div>
+
+<div class="sheet" id="install" role="dialog" aria-modal="true" aria-labelledby="inT" hidden>
+  <div class="sheetpan">
+    <div class="row between"><h2 id="inT">Legg Turvær på hjemskjermen</h2><button class="btn" data-close type="button">Lukk</button></div>
+    <h3>iPhone (Safari)</h3>
+    <ol><li>Trykk på Del-knappen (firkant med pil opp) nederst.</li><li>Velg «Legg til på Hjem-skjerm».</li><li>Trykk «Legg til».</li></ol>
+    <h3>Samsung / Android (Chrome eller Samsung Internet)</h3>
+    <ol><li>Trykk på menyen (⋮ eller ≡).</li><li>Velg «Legg til på startskjermen» eller «Installer app».</li><li>Bekreft.</li></ol>
+    <button class="btn primary" id="installNative" type="button" hidden>Installer nå</button>
+  </div>
+</div>
+
+<script src="https://unpkg.com/maplibre-gl@5.8.0/dist/maplibre-gl.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
