@@ -3,6 +3,7 @@
 Mobilapp (PWA) som viser hvor det er gode turforhold i hele Kristiansand kommune, inkludert Søgne og Songdalen. Den virker på iPhone og Samsung/Android.
 
 - **3D-kart** med terreng (MapLibre GL, Kartverket topo og AWS Terrain Tiles)
+- **Hus i 3D** fra OpenStreetMap (OpenFreeMap), med sollys fra riktig retning
 - **Sol og skygge**: solbane, skyggekast fra terrenget for valgt tidspunkt og sol eller skygge time for time per sted
 - **Vind**: værvarsel fra Meteorologisk institutt (samme data som Yr), justert for le per sted
 - **Turforslag fra UT.no** (fakta og lenker, i `js/ut.js`)

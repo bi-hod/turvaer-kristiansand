@@ -21,10 +21,10 @@ const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k,
 /* ---------- tilstand ---------- */
 const now0 = new Date();
 const st = { date: ds(now0), hour: clampHour(now0.getHours() + Math.round(now0.getMinutes() / 15) / 4), mode: 'best', act: 'tur', maxWalk: 20,
-  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, me: null, area: 'alle', utArea: 'Alle' };
+  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, bld: true, me: null, area: 'alle', utArea: 'Alle' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('turvaer:v2') || '{}'), { date: st.date, hour: st.hour, me: null }); } catch { /* ok */ }
 function clampHour(h) { return Math.min(23, Math.max(5, h)); }
-const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d })); } catch { /* ok */ } };
+const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d, bld } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d, bld })); } catch { /* ok */ } };
 function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Number); return new Date(y, m - 1, d, 0, Math.round(h * 60)); }
 
 let FC = {};          // værvarsel per spot-id (+ 'center')
@@ -98,15 +98,22 @@ function initMap() {
       osm: { type: 'raster', tiles: [OSM], tileSize: 256, maxzoom: 19, attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' },
       dem: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terreng: AWS Terrain Tiles' },
       demh: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
-      walk: { type: 'geojson', data: walkLines() }
+      walk: { type: 'geojson', data: walkLines() },
+      omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }
     },
     layers: [
       { id: 'bg', type: 'background', paint: { 'background-color': '#cfdde3' } },
       ...Object.keys(BASES).map((k) => ({ id: 'base-' + k, type: 'raster', source: k, layout: { visibility: k === st.base ? 'visible' : 'none' } })),
       { id: 'hill', type: 'hillshade', source: 'demh', paint: { 'hillshade-shadow-color': '#0d2430', 'hillshade-highlight-color': '#fff6d8', 'hillshade-accent-color': '#0d2430', 'hillshade-exaggeration': .35, 'hillshade-illumination-anchor': 'map', 'hillshade-illumination-direction': 200 } },
+      { id: 'buildings', type: 'fill-extrusion', source: 'omt', 'source-layer': 'building', minzoom: 13, layout: { visibility: st.bld ? 'visible' : 'none' },
+        filter: ['!=', ['get', 'hide_3d'], true],
+        paint: { 'fill-extrusion-color': ['interpolate', ['linear'], ['coalesce', ['get', 'render_height'], 6], 0, '#ece6da', 20, '#e2d9c8', 60, '#cfc3ad'],
+          'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 13, 0, 14, ['coalesce', ['get', 'render_height'], 6]],
+          'fill-extrusion-base': ['coalesce', ['get', 'render_min_height'], 0], 'fill-extrusion-opacity': .94, 'fill-extrusion-vertical-gradient': true } },
       { id: 'walk', type: 'line', source: 'walk', paint: { 'line-color': '#14232b', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': .75 } }
     ],
-    sky: skyFor(10)
+    sky: skyFor(10),
+    light: { anchor: 'map', position: [1.3, 200, 50], color: '#ffffff', intensity: .45 }
   };
   const b = AREAS.alle.b;
   map = new maplibregl.Map({ container: 'map', style, bounds: [[b[0], b[1]], [b[2], b[3]]], fitBoundsOptions: { padding: 20 }, pitch: st.is3d ? 55 : 0, bearing: st.is3d ? -15 : 0,
@@ -215,6 +222,9 @@ function drawLight() {
   }
   if (map.getLayer('shade')) map.setLayoutProperty('shade', 'visibility', p.alt > 0 ? 'visible' : 'none');
   try { map.setSky(skyFor(p.alt)); } catch { /* eldre motor */ }
+  // Sollys på husveggene: lyset kommer fra solas retning og høyde
+  map.setLight({ anchor: 'map', position: [1.3, p.az, Math.min(88, Math.max(8, 90 - p.alt))],
+    color: night ? '#7d8fb0' : dusk ? '#ffd2a0' : '#fffaf0', intensity: night ? .2 : dusk ? .55 : .45 });
   if (p.alt > 0) requestShade();
 }
 
@@ -415,6 +425,7 @@ function renderAll() {
   document.querySelectorAll('#areas button').forEach((b) => b.classList.toggle('on', b.dataset.a === st.area));
   $('t3d').setAttribute('aria-pressed', st.is3d); $('t3d').textContent = st.is3d ? '3D' : '2D';
   $('tBase').textContent = 'Kart: ' + BASES[st.base];
+  $('tBld').setAttribute('aria-pressed', st.bld);
   drawDays(); const di = drawSunline(); drawWxNow(); drawList(di); drawAll(); save();
 }
 let rafPending = false;
@@ -445,6 +456,12 @@ $('t3d').addEventListener('click', () => {
     if (st.is3d) { map.setTerrain({ source: 'dem', exaggeration: 1.5 }); map.easeTo({ pitch: 55, duration: 800 }); }
     else { map.setTerrain(null); map.easeTo({ pitch: 0, bearing: 0, duration: 800 }); }
   }
+  renderAll();
+});
+$('tBld').addEventListener('click', () => {
+  st.bld = !st.bld;
+  if (mapReady) map.setLayoutProperty('buildings', 'visibility', st.bld ? 'visible' : 'none');
+  if (st.bld && map && map.getZoom() < 13.5) map.flyTo({ zoom: 15, pitch: 62, duration: 1400 });
   renderAll();
 });
 $('tBase').addEventListener('click', () => { const ks = Object.keys(BASES); setBase(ks[(ks.indexOf(st.base) + 1) % ks.length]); });
