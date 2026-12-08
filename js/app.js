@@ -5,6 +5,7 @@ import { ensure, pointShadow, buildGrid, heightAt, DEM_URL } from './dem.js';
 import { searchPlaces, reversePlace } from './places.js';
 import { UT_TOURS, MORE_TIPS } from './ut.js';
 import { loadAir, airAt } from './air.js';
+import { loadLys, groupLys, nearestLys, kmBetween } from './lys.js';
 
 const $ = (id) => document.getElementById(id);
 const R = Math.PI / 180;
@@ -32,10 +33,10 @@ const getSpot = (id) => (id === 'tmp' ? TMP : SPOTS.find((x) => x.id === id));
 /* ---------- tilstand ---------- */
 const now0 = new Date();
 const st = { date: ds(now0), hour: clampHour(now0.getHours() + Math.round(now0.getMinutes() / 15) / 4), mode: 'best', act: 'tur', maxWalk: 20,
-  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, bld: true, trails: true, me: null, area: 'alle', utArea: 'Alle' };
+  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, bld: true, trails: true, lys: true, me: null, area: 'alle', utArea: 'Alle' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('turvaer:v2') || '{}'), { date: st.date, hour: st.hour, me: null }); } catch { /* ok */ }
 function clampHour(h) { return Math.min(23, Math.max(5, h)); }
-const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails })); } catch { /* ok */ } };
+const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails, lys } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d, bld, trails, lys })); } catch { /* ok */ } };
 function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Number); return new Date(y, m - 1, d, 0, Math.round(h * 60)); }
 
 let FC = {};          // værvarsel per spot-id (+ 'center')
@@ -105,7 +106,7 @@ function score(s, h, mode) {
   if (mode === 'grill') wp = wi.eff <= 5 ? 35 : Math.max(0, 35 - (wi.eff - 5) * 8);
   const walkP = s.auto ? 10 : 20 * Math.max(0, 1 - wk.m / 40);
   let t = mode === 'bad' ? su.v * 55 + wp * .8 + walkP : su.v * 45 + wp + walkP;
-  if (su.k === 'Mørkt' || su.k === 'Skumring') t *= .35;
+  if (su.k === 'Mørkt' || su.k === 'Skumring') t *= s.lys ? .8 : .35;
   if (w && w.pr > .2) t -= Math.min(30, 12 + w.pr * 8);
   if (mode === 'bad' && w && w.temp < 15) t -= (15 - w.temp) * 2;
   return { t: Math.max(0, Math.min(100, Math.round(t))), su, wi, wk, w };
@@ -140,6 +141,7 @@ function initMap() {
       dem: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14, attribution: 'Terreng: AWS Terrain Tiles' },
       demh: { type: 'raster-dem', tiles: [DEM_URL], encoding: 'terrarium', tileSize: 256, maxzoom: 14 },
       walk: { type: 'geojson', data: walkLines() },
+      lys: { type: 'geojson', data: { type: 'FeatureCollection', features: [] }, attribution: 'Lysløyper: © OpenStreetMap' },
       omt: { type: 'vector', url: 'https://tiles.openfreemap.org/planet', attribution: '<a href="https://openfreemap.org">OpenFreeMap</a> © <a href="https://www.openmaptiles.org/">OpenMapTiles</a> © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' }
     },
     layers: [
@@ -154,6 +156,10 @@ function initMap() {
       { id: 'trails', type: 'line', source: 'omt', 'source-layer': 'transportation', minzoom: 11.5, layout: { visibility: st.trails ? 'visible' : 'none', 'line-cap': 'round' },
         filter: ['in', ['get', 'class'], ['literal', ['path', 'track']]],
         paint: { 'line-color': ['match', ['get', 'class'], 'track', '#8a5a2b', '#c0392b'], 'line-width': ['interpolate', ['linear'], ['zoom'], 12, 1.2, 16, 3], 'line-dasharray': [2, 1.5], 'line-opacity': .85 } },
+      { id: 'lys-glow', type: 'line', source: 'lys', layout: { visibility: st.lys ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#ffd84a', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 4, 15, 14], 'line-blur': ['interpolate', ['linear'], ['zoom'], 8, 2, 15, 8], 'line-opacity': .55 } },
+      { id: 'lys', type: 'line', source: 'lys', layout: { visibility: st.lys ? 'visible' : 'none', 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#e0a100', 'line-width': ['interpolate', ['linear'], ['zoom'], 8, 1.6, 15, 4] } },
       { id: 'walk', type: 'line', source: 'walk', paint: { 'line-color': '#14232b', 'line-width': 2.5, 'line-dasharray': [1.5, 1.5], 'line-opacity': .75 } }
     ],
     sky: skyFor(10),
@@ -171,10 +177,18 @@ function initMap() {
   map.on('load', () => {
     mapReady = true; $('mapMsg').hidden = true;
     if (st.is3d) map.setTerrain({ source: 'dem', exaggeration: 1.5 });
-    addMarkers(); drawAll(); onZoom();
+    addMarkers(); drawAll(); onZoom(); initLys(); window.__map = map;
   });
   map.on('zoom', onZoom);
-  map.on('click', (e) => { showHits([]); openPoint(e.lngLat.lng, e.lngLat.lat); });
+  map.on('click', (e) => {
+    showHits([]);
+    let name;
+    if (st.lys && map.getLayer('lys')) {
+      const p = e.point, hit = map.queryRenderedFeatures([[p.x - 8, p.y - 8], [p.x + 8, p.y + 8]], { layers: ['lys', 'lys-glow'] })[0];
+      if (hit) { const n = hit.properties.name; name = n ? (/lysløype/i.test(n) ? n : `${n} (lysløype)`) : 'Opplyst løype'; }
+    }
+    openPoint(e.lngLat.lng, e.lngLat.lat, name);
+  });
   map.on('moveend', () => { const vc = viewC(), p = sunPos(mk(st.hour), vc.la, vc.lo); if (p.alt > 0) requestShade(); drawSunline(); drawDial(); clearTimeout(demT); demT = setTimeout(loadDemNear, 600); });
   let rotRaf = 0;
   map.on('rotate', () => { if (rotRaf) return; rotRaf = requestAnimationFrame(() => { rotRaf = 0; drawDial(); }); });
@@ -390,6 +404,7 @@ function drawWxNow() {
 function badges(sc, s) {
   const w = sc.w;
   return `<span class="${sc.su.k === 'Sol' ? 's1' : /Halv|Delvis/.test(sc.su.k) ? 's2' : ''}">${sc.su.k}</span>`
+    + (s.lys ? `<span class="${/Mørkt|Skumring/.test(sc.su.k) ? 's1' : ''}">Lysløype</span>` : '')
     + `<span class="${sc.wi.eff > 7 ? 'w3' : ''}">Vind ${num(sc.wi.eff)} m/s</span>`
     + (w ? `<span>${Math.round(w.temp)}°</span>` : '')
     + (w && w.pr > .1 ? `<span class="rain">${num(w.pr)} mm/t</span>` : '')
@@ -471,7 +486,9 @@ function tourCard(t) {
     <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les hos ${esc(t.src || 'UT.no')}</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : t.find ? `<button class="btn" type="button" data-find="${esc(t.find)}">Finn i kartet</button>` : ''}</div></div>`;
 }
 function drawUT() {
-  const areas = ['Alle', ...new Set(UT_TOURS.map(utReg))];
+  const areas = ['Alle', 'Lysløyper', ...new Set(UT_TOURS.filter((t) => t.kind !== 'Lysløype').map(utReg))];
+  const chips = `<div class="seg chips" id="utAreas">${areas.map((a) => `<button type="button" data-uta="${esc(a)}" class="${a === st.utArea ? 'on' : ''}">${esc(a)}</button>`).join('')}</div>`;
+  if (st.utArea === 'Lysløyper') { initLys(); return chips + drawLysList(); }
   let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || utReg(t) === st.utArea);
   const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return (s ? score(s, st.hour, 'best').t : -1) - (inSeason(t) === false ? 200 : 0); };
   list = list.map((t) => ({ t, v: sv(t) })).sort((a, b) => b.v - a.v).map((x) => x.t);
@@ -479,9 +496,54 @@ function drawUT() {
     ${m.names ? `<div class="seg chips">${m.names.map((n) => `<button type="button" data-find="${esc(n.split(' – ')[0])}">${esc(n)}</button>`).join('')}</div><p class="note">Trykk et navn for å finne det i kartet og se sol og vind.</p>` : ''}
     ${m.links ? `<ul>${m.links.map(([n, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></li>`).join('')}</ul>` : ''}</div>`).join('');
   return `<div class="msg">Turforslag fra <a href="https://ut.no/" target="_blank" rel="noopener">UT.no</a> (DNT) og andre kilder, sortert etter forholdene akkurat nå. Les alltid hele beskrivelsen hos kilden før du går.</div>
-    <div class="seg chips" id="utAreas">${areas.map((a) => `<button type="button" data-uta="${esc(a)}" class="${a === st.utArea ? 'on' : ''}">${esc(a)}</button>`).join('')}</div>
+    ${chips}
     <div class="list">${list.map(tourCard).join('')}</div><h2 class="moreh">Flere turtips</h2>${more}`;
 }
+
+/* ---------- lysløyper (OpenStreetMap) ---------- */
+let LYS = null, lysState = 'idle';
+function initLys() {
+  if (lysState !== 'idle') return;
+  lysState = 'loading';
+  loadLys().then((fc) => {
+    if (map && map.getSource('lys')) map.getSource('lys').setData(fc);
+    setTimeout(() => { LYS = groupLys(fc); lysState = 'ok'; if (st.mode === 'ut') renderSoon(); }, 50);
+  }).catch(() => { lysState = 'fail'; if (st.mode === 'ut') renderSoon(); });
+}
+function lysWx(g) {
+  // været fra nærmeste faste sted (samme MET-varsel-rute i praksis innen noen km)
+  let best = null;
+  for (const s of SPOTS) { if (s.auto) continue; const d = kmBetween(g.la, g.lo, s.la, s.lo); if (!best || d < best.d) best = { s, d }; }
+  return best && best.d < 25 ? wx(best.s, st.hour) : null;
+}
+function drawLysList() {
+  const known = UT_TOURS.filter((t) => t.kind === 'Lysløype');
+  const vc = viewC();
+  let osm = '';
+  if (lysState === 'loading' || lysState === 'idle') osm = '<p class="note">Henter lysløyper fra OpenStreetMap …</p>';
+  else if (lysState === 'fail') osm = '<p class="note">Fikk ikke hentet lysløyper fra OpenStreetMap akkurat nå. Prøv igjen senere.</p>';
+  else {
+    const list = LYS.map((g) => ({ g, d: kmBetween(vc.la, vc.lo, g.la, g.lo) })).sort((a, b) => a.d - b.d).slice(0, 30);
+    osm = `<p class="note">${LYS.length} opplyste løyper i Agder er registrert i OpenStreetMap. Her er de nærmeste midten av kartet:</p><div class="list">${list.map(({ g, d }) => {
+      const w = lysWx(g);
+      const facts = [`${num(g.km)} km`, `${num(d)} km unna`].concat(w ? [`${Math.round(w.temp)}°`, `vind ${num(w.ws)} m/s`, w.pr > .1 ? `${num(w.pr)} mm/t` : 'oppholdsvær'] : []);
+      return `<div class="card ut lysc"><h3>${esc(g.name)}</h3><p class="facts">${facts.map(esc).join(' · ')}</p>
+        <div class="row" style="margin-top:8px"><button class="btn primary" type="button" data-lys="${g.i}">Vis i kartet</button><button class="btn" type="button" data-lysp="${g.i}">Sol og vind her</button></div></div>`;
+    }).join('')}</div>`;
+  }
+  return `<div class="msg">Lysløyper vises som gule, glødende linjer i kartet (knappen «Lys»). Trykk på en løype for vær og vind akkurat der. Tider for når lyset er på varierer – sjekk hos kommunen eller idrettslaget.</div>
+    ${known.length ? `<h2 class="moreh">Kjente lysløyper</h2><div class="list">${known.map(tourCard).join('')}</div>` : ''}
+    <h2 class="moreh">Alle lysløyper i kartdataene</h2>${osm}`;
+}
+function showLys(i, open) {
+  const g = LYS && LYS.find((x) => x.i === +i); if (!g) return;
+  closeSheets();
+  if (!st.lys) { st.lys = true; setLysVis(); }
+  if (map) map.fitBounds([[g.b[0], g.b[1]], [g.b[2], g.b[3]]], { padding: 60, maxZoom: 15, duration: 1200 });
+  if (open) openPoint(g.lo, g.la, g.name);
+  window.scrollTo({ top: 0, behavior: 'smooth' });
+}
+function setLysVis() { if (mapReady) ['lys', 'lys-glow'].forEach((l) => map.setLayoutProperty(l, 'visibility', st.lys ? 'visible' : 'none')); $('tLys').setAttribute('aria-pressed', st.lys); save(); }
 
 /* ---------- punkt i kartet ---------- */
 let pin = null, ptSeq = 0;
@@ -495,8 +557,10 @@ function nearbyHtml(s) {
   const near = SPOTS.filter((x) => x.id !== s.id && !x.auto).map((x) => ({ x, d: km(s.la, s.lo, x.la, x.lo) })).filter((r) => r.d < 8).sort((a, b) => a.d - b.d).slice(0, 5);
   const ids = new Set(near.map((r) => r.x.id));
   const tours = UT_TOURS.filter((t) => t.spot && ids.has(t.spot)).slice(0, 5);
-  if (!near.length) return '';
-  return `<h3>I nærheten</h3>${near.map((r) => { const sc = score(r.x, st.hour, 'best'); return `<p style="margin:6px 0"><button class="btn" type="button" data-open="${r.x.id}">${esc(r.x.n)}</button> <span class="note">${num(r.d)} km · ${sc.su.k.toLowerCase()} · ${sc.t}/100</span></p>`; }).join('')}
+  const nl = LYS && nearestLys(LYS, s.la, s.lo);
+  const lysHtml = nl && nl.d < 10 ? `<p style="margin:6px 0"><button class="btn" type="button" data-lys="${nl.g.i}">${esc(nl.g.name)}</button> <span class="note">nærmeste lysløype · ${nl.d < .1 ? 'du er på løypa' : num(nl.d) + ' km'}</span></p>` : '';
+  if (!near.length) return lysHtml ? `<h3>I nærheten</h3>${lysHtml}` : '';
+  return `<h3>I nærheten</h3>${lysHtml}${near.map((r) => { const sc = score(r.x, st.hour, 'best'); return `<p style="margin:6px 0"><button class="btn" type="button" data-open="${r.x.id}">${esc(r.x.n)}</button> <span class="note">${num(r.d)} km · ${sc.su.k.toLowerCase()} · ${sc.t}/100</span></p>`; }).join('')}
     ${tours.length ? `<p class="note" style="margin-top:8px">Turforslag her: ${tours.map((t) => `<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a>`).join(', ')}</p>` : ''}`;
 }
 async function openPoint(lng, lat, name) {
@@ -504,6 +568,7 @@ async function openPoint(lng, lat, name) {
   for (const k in SH) if (k.startsWith('tmp:')) delete SH[k];
   delete AQS.tmp; delete FC.tmp;
   TMP = autoSpot({ id: 'tmp', n: name || 'Valgt punkt', t: 'Punkt i kartet', la: lat, lo: lng, place: name || '' });
+  { const nl = LYS && nearestLys(LYS, lat, lng); if ((nl && nl.d < .15) || (name && /lysløype|opplyst løype/i.test(name))) { TMP.lys = true; TMP.t = 'Lysløype'; } }
   if (map) {
     if (!pin) { const el = document.createElement('div'); el.className = 'pin'; pin = new maplibregl.Marker({ element: el, anchor: 'bottom' }); }
     pin.setLngLat([lng, lat]).addTo(map);
@@ -618,6 +683,7 @@ function renderAll() {
   $('tBase').textContent = 'Kart: ' + BASES[st.base];
   $('tBld').setAttribute('aria-pressed', st.bld);
   $('tTrail').setAttribute('aria-pressed', st.trails);
+  $('tLys').setAttribute('aria-pressed', st.lys);
   drawDays(); const di = drawSunline(); drawWxNow(); drawList(di); drawAll(); save();
 }
 let rafPending = false;
@@ -651,6 +717,7 @@ $('t3d').addEventListener('click', () => {
   }
   renderAll();
 });
+$('tLys').addEventListener('click', () => { st.lys = !st.lys; setLysVis(); if (st.lys) initLys(); });
 $('tTrail').addEventListener('click', () => {
   st.trails = !st.trails;
   if (mapReady) map.setLayoutProperty('trails', 'visibility', st.trails ? 'visible' : 'none');
@@ -689,6 +756,8 @@ $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]'); if (a) { st.act = a.dataset.act; renderAll(); return; }
   const ua = e.target.closest('[data-uta]'); if (ua) { st.utArea = ua.dataset.uta; renderAll(); return; }
   const op = e.target.closest('[data-open]'); if (op) { openSheet(op.dataset.open); return; }
+  const ly = e.target.closest('[data-lys]'); if (ly) { showLys(ly.dataset.lys, false); return; }
+  const lp = e.target.closest('[data-lysp]'); if (lp) { showLys(lp.dataset.lysp, true); return; }
   if (e.target.closest('a')) return;
   const c = e.target.closest('.card[data-id]'); if (c) openSheet(c.dataset.id);
 });
@@ -711,7 +780,7 @@ $('srch').addEventListener('submit', (e) => { e.preventDefault(); runSearch($('q
 $('q').addEventListener('input', (e) => { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => runSearch(v, false), 300); });
 $('hits').addEventListener('click', (e) => { const b = e.target.closest('[data-hit]'); if (b) pickHit(hits[+b.dataset.hit]); });
 document.addEventListener('click', (e) => { const f = e.target.closest('[data-find]'); if (f) { closeSheets(); findName(f.dataset.find); } });
-$('sheetPan').addEventListener('click', (e) => { const o = e.target.closest('[data-open]'); if (o) openSheet(o.dataset.open); });
+$('sheetPan').addEventListener('click', (e) => { const o = e.target.closest('[data-open]'); if (o) openSheet(o.dataset.open); const l = e.target.closest('[data-lys]'); if (l) showLys(l.dataset.lys, false); });
 
 /* PWA */
 let deferred = null;
