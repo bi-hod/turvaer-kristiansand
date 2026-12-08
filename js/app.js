@@ -334,7 +334,7 @@ function initWind() {
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const resize = () => { const r = el.getBoundingClientRect(), dpr = Math.min(2, devicePixelRatio || 1); el.width = r.width * dpr; el.height = r.height * dpr; windCanvas.ctx.setTransform(dpr, 0, 0, dpr, 0, 0); windCanvas.w = r.width; windCanvas.h = r.height; };
   new ResizeObserver(resize).observe(el); resize();
-  for (let i = 0; i < 90; i++) windCanvas.parts.push({ x: Math.random(), y: Math.random(), a: Math.random() * 120 });
+  for (let i = 0; i < 70; i++) windCanvas.parts.push({ x: Math.random(), y: Math.random(), a: Math.random() * 200, ph: Math.random() * 6 });
   if (reduce) return;
   let last = performance.now();
   const tick = (t) => {
@@ -344,24 +344,55 @@ function initWind() {
   };
   requestAnimationFrame(tick);
 }
+// Vind tegnes som buede, flytende striper med hale (som et vindkart) – ikke rette skråstreker,
+// som lett ble lest som regn. Ekte nedbør tegnes bare når MET melder nedbør midt i kartet.
 function stepWind(dt) {
   const { ctx, w, h, parts } = windCanvas; if (!ctx || !w) return;
   const vc = viewC(); let near = null, nd = 1e9;
   for (const s of SPOTS) { const d = (s.la - vc.la) ** 2 + ((s.lo - vc.lo) * .53) ** 2; if (d < nd && FC[s.id]) { nd = d; near = s; } }
   const c = { id: near ? near.id : 'center', la: vc.la, lo: vc.lo, exp: [[0, 360]], ef: 1, lee: 1 };
-  const wi = windAt(c, st.hour);
+  const wi = windAt(c, st.hour), wx0 = wi.w;
   ctx.clearRect(0, 0, w, h);
-  if (wi.ws < .5) return;
   const brg = map ? map.getBearing() : 0, to = ((wi.wd + 180 - brg) % 360) * R;
-  const vx = Math.sin(to), vy = -Math.cos(to), sp = 18 + wi.ws * 9, len = 14 + wi.ws * 2.2;
-  ctx.lineCap = 'round'; ctx.lineWidth = 1.6;
+  const vx = Math.sin(to), vy = -Math.cos(to);
+  // nedbør
+  const pr = wx0 ? wx0.pr : 0, snow = wx0 && wx0.temp <= .5;
+  if (pr > .1) {
+    const n = Math.min(160, 25 + pr * 45);
+    windCanvas.rain = windCanvas.rain || [];
+    const drops = windCanvas.rain;
+    while (drops.length < n) drops.push({ x: Math.random(), y: Math.random(), v: .7 + Math.random() * .6 });
+    drops.length = Math.floor(n);
+    const fall = snow ? 40 : 420, drift = vx * Math.min(1, wi.ws / 8) * (snow ? 30 : 90);
+    ctx.lineCap = 'round';
+    for (const d of drops) {
+      d.y += fall * d.v * dt / h; d.x += drift * d.v * dt / w + (snow ? Math.sin((d.y * 20) + d.v * 6) * .0006 : 0);
+      if (d.y > 1.02) { d.y = -.02; d.x = Math.random(); }
+      if (d.x < -.02) d.x = 1.02; if (d.x > 1.02) d.x = -.02;
+      const x = d.x * w, y = d.y * h;
+      if (snow) { ctx.fillStyle = 'rgba(255,255,255,.85)'; ctx.beginPath(); ctx.arc(x, y, 1.6 * d.v, 0, 7); ctx.fill(); }
+      else { ctx.strokeStyle = 'rgba(170,205,235,.75)'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - drift * .03, y - 11 * d.v); ctx.stroke(); }
+    }
+  }
+  if (wi.ws < .5) return;
+  const sp = 14 + wi.ws * 7, maxAge = 220;
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
   for (const p of parts) {
-    p.x += vx * sp * dt / w; p.y += vy * sp * dt / h; p.a += dt * 60;
-    if (p.x < -.05 || p.x > 1.05 || p.y < -.05 || p.y > 1.05 || p.a > 160) { p.x = Math.random(); p.y = Math.random(); p.a = 0; }
-    const al = Math.sin(Math.min(1, p.a / 160) * Math.PI) * Math.min(.75, .25 + wi.ws / 14);
-    const x = p.x * w, y = p.y * h;
-    ctx.strokeStyle = `rgba(255,255,255,${al})`;
-    ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - vx * len, y - vy * len); ctx.stroke();
+    if (!p.tr) p.tr = [];
+    p.a += dt * 60;
+    // svak slingring på tvers av vindretningen gir buede linjer
+    const wob = Math.sin(p.a / 40 + p.ph) * .25;
+    const dx = vx - vy * wob, dy = vy + vx * wob;
+    p.x += dx * sp * dt / w; p.y += dy * sp * dt / h;
+    p.f = (p.f || 0) + 1; if (p.f % 3 === 0 || !p.tr.length) { p.tr.push([p.x * w, p.y * h]); if (p.tr.length > 18) p.tr.shift(); } else p.tr[p.tr.length - 1] = [p.x * w, p.y * h];
+    if (p.x < -.05 || p.x > 1.05 || p.y < -.05 || p.y > 1.05 || p.a > maxAge) { p.x = Math.random(); p.y = Math.random(); p.a = 0; p.ph = Math.random() * 6; p.tr = []; continue; }
+    const life = Math.sin(Math.min(1, p.a / maxAge) * Math.PI) * Math.min(.5, .2 + wi.ws / 20);
+    const t = p.tr;
+    for (let k = 1; k < t.length; k++) {
+      ctx.strokeStyle = `rgba(255,255,255,${(life * k / t.length).toFixed(3)})`;
+      ctx.lineWidth = .6 + 1.4 * k / t.length;
+      ctx.beginPath(); ctx.moveTo(t[k - 1][0], t[k - 1][1]); ctx.lineTo(t[k][0], t[k][1]); ctx.stroke();
+    }
   }
 }
 
