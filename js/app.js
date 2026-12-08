@@ -446,7 +446,7 @@ function drawList(di) {
 
 
 /* ---------- turforslag fra UT.no ---------- */
-const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene', Kviteseid: 'Vrådal (Telemark)' };
+const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene', Kviteseid: 'Vrådal (Telemark)', Iveland: 'Setesdal og heiene', Vennesla: 'Kristiansand' };
 const utReg = (t) => REG[t.area] || 'Kristiansand';
 const MON = ['jan', 'feb', 'mar', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'des'];
 // true/false om turen er i sesong for valgt dato; null hvis ukjent
