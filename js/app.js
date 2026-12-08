@@ -372,6 +372,8 @@ function drawList(di) {
 
 
 /* ---------- turforslag fra UT.no ---------- */
+const REG = { Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal', 'Evje og Hornnes': 'Setesdal', Bygland: 'Setesdal', Valle: 'Setesdal' };
+const utReg = (t) => REG[t.area] || 'Kristiansand';
 function tourFacts(t) {
   return [t.level, t.km != null ? `${num(t.km)} km` : null, t.time, t.kind, t.hm != null ? `${t.hm} høydemeter` : null, t.season ? `Sesong: ${t.season}` : null].filter(Boolean);
 }
@@ -383,8 +385,8 @@ function tourCard(t) {
     <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les på UT.no</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : ''}</div></div>`;
 }
 function drawUT() {
-  const areas = ['Alle', ...new Set(UT_TOURS.map((t) => t.area))];
-  let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || t.area === st.utArea);
+  const areas = ['Alle', ...new Set(UT_TOURS.map(utReg))];
+  let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || utReg(t) === st.utArea);
   const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return s ? score(s, st.hour, 'best').t : -1; };
   list = list.map((t) => ({ t, v: sv(t) })).sort((a, b) => b.v - a.v).map((x) => x.t);
   return `<div class="msg">Turforslag fra <a href="https://ut.no/" target="_blank" rel="noopener">UT.no</a> (DNT), sortert etter forholdene akkurat nå. Les alltid hele beskrivelsen på UT.no før du går.</div>
