@@ -1,7 +1,7 @@
-import { SPOTS, AREAS, DEM_BBOX, CENTER } from './spots.js';
+import { SPOTS, AREAS, CENTER } from './spots.js';
 import { sunPos, dayInfo } from './sun.js';
 import { loadForecasts, wxAt, lastTime, symText } from './weather.js';
-import { loadDEM, pointShadow, DEM_URL } from './dem.js';
+import { ensure, pointShadow, buildGrid, DEM_URL } from './dem.js';
 import { UT_TOURS } from './ut.js';
 import { loadAir, airAt } from './air.js';
 
@@ -17,7 +17,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const inSec = (a, [a1, a2]) => (a1 <= a2 ? a >= a1 && a <= a2 : a >= a1 || a <= a2);
 const dirName = (d) => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 function km(a, b, c, d) { const x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return Math.sqrt(x * x + y * y) * 6371; }
-const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k, m: Math.max(1, Math.round(k / 4.5 * 60)) }; };
+const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k, m: Math.max(1, Math.round(k / 4.5 * 60 + (s.up || 0) / 10)) }; };
 
 /* ---------- tilstand ---------- */
 const now0 = new Date();
@@ -30,7 +30,8 @@ function mk(h, dateStr = st.date) { const [y, m, d] = dateStr.split('-').map(Num
 
 let FC = {};          // værvarsel per spot-id (+ 'center')
 let fcState = 'loading'; // loading | ok | partial | fail
-let dem = null;
+let demTick = 0; // øker når nye høydefliser er lastet
+const AQS = {}; // luftkvalitet per sted
 let AQ = null; // luftkvalitet sentrum
 
 /* ---------- beregninger ---------- */
@@ -39,7 +40,7 @@ function sunAt(s, h) {
   if (p.alt <= -0.833) return { v: 0, k: 'Mørkt', c: '#5d6b72', p };
   if (p.alt <= 0.5) return { v: 0, k: 'Skumring', c: '#8a9aa2', p };
   let v = 0, k = 'Skygge', c = '#8a9aa2';
-  const terr = dem && pointShadow(dem, s.lo, s.la, p.az, p.alt);
+  const terr = pointShadow(s.lo, s.la, p.az, p.alt) === true;
   if (terr) k = 'Skygge fra terreng';
   else if (inSec(p.az, s.open) && p.alt > s.hor) { v = 1; k = 'Sol'; c = '#f2b705'; }
   else if (inSec(p.az, s.open) && p.alt > s.hor - 4) { v = .5; k = 'Halvskygge'; c = '#f7dd85'; }
@@ -132,6 +133,7 @@ function initMap() {
     addMarkers(); drawAll(); onZoom();
   });
   map.on('zoom', onZoom);
+  map.on('moveend', () => { const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo); if (p.alt > 0) requestShade(); });
   map.on('rotate', () => windCanvas.dirty = true);
 }
 function onZoom() { if (map) $('map').classList.toggle('hide-names', map.getZoom() < 10.2); }
@@ -176,37 +178,46 @@ function drawMarkers() {
 }
 
 /* --- skygger fra terrenget --- */
-let worker = null, shadeId = 0, shadeTimer = 0, shadeUrl = null;
+let worker = null, shadeId = 0, shadeTimer = 0, shadeUrl = null, shadeCoords = {};
 async function initDEM() {
-  try {
-    dem = await loadDEM(DEM_BBOX, 10);
-    worker = new Worker('js/shadow-worker.js');
-    worker.postMessage({ type: 'init', W: dem.W, H: dem.H, h: dem.h, ps: dem.ps, maxH: dem.maxH });
-    worker.onmessage = onShade;
-    renderAll();
-  } catch (e) { console.warn('Høydedata utilgjengelig', e); }
+  try { worker = new Worker('js/shadow-worker.js'); worker.onmessage = onShade; } catch (e) { console.warn('Worker', e); }
+  // Last høydefliser rundt turområdene, nærmeste først (brukes til sol/skygge per sted)
+  const c = map ? map.getCenter() : { lng: CENTER.lo, lat: CENTER.la };
+  const order = [...SPOTS].sort((a, b) => km(c.lat, c.lng, a.la, a.lo) - km(c.lat, c.lng, b.la, b.lo));
+  for (let i = 0; i < order.length; i += 4) {
+    await Promise.all(order.slice(i, i + 4).map((s) => ensure([s.lo - .14, s.la - .08, s.lo + .14, s.la + .08], 10)));
+    demTick++; renderSoon();
+  }
 }
 function requestShade() {
   clearTimeout(shadeTimer);
-  shadeTimer = setTimeout(() => {
-    if (!worker || !dem) return;
+  shadeTimer = setTimeout(async () => {
+    if (!worker || !mapReady) return;
     const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo);
-    worker.postMessage({ type: 'shade', id: ++shadeId, az: p.az, alt: p.alt });
-  }, 120);
+    if (p.alt <= 0) return;
+    const b = map.getBounds(), dx = (b.getEast() - b.getWest()) * .15, dy = (b.getNorth() - b.getSouth()) * .15;
+    const id = ++shadeId;
+    const g = await buildGrid([b.getWest() - dx, Math.max(-80, b.getSouth() - dy), b.getEast() + dx, Math.min(80, b.getNorth() + dy)]);
+    if (!g || id !== shadeId) return;
+    const c = map.getCenter(), pc = sunPos(mk(st.hour), c.lat, c.lng);
+    shadeCoords[id] = g.coords;
+    worker.postMessage({ type: 'shade', id, W: g.W, H: g.H, h: g.h, ps: g.ps, maxH: g.maxH, az: pc.az, alt: pc.alt }, [g.h.buffer]);
+  }, 250);
 }
 function onShade(e) {
   const { id, W, H, buf } = e.data;
-  if (id !== shadeId || !mapReady) return;
+  const coords = shadeCoords[id]; delete shadeCoords[id];
+  if (id !== shadeId || !mapReady || !coords) return;
   const cv = document.createElement('canvas'); cv.width = W; cv.height = H;
   cv.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(buf), W, H), 0, 0);
   cv.toBlob((blob) => {
     if (!blob || id !== shadeId) return;
     const url = URL.createObjectURL(blob);
     const src = map.getSource('shade');
-    if (src) src.updateImage({ url, coordinates: dem.coords });
+    if (src) src.updateImage({ url, coordinates: coords });
     else {
-      map.addSource('shade', { type: 'image', url, coordinates: dem.coords });
-      map.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'walk');
+      map.addSource('shade', { type: 'image', url, coordinates: coords });
+      map.addLayer({ id: 'shade', type: 'raster', source: 'shade', paint: { 'raster-opacity': .85, 'raster-fade-duration': 0, 'raster-resampling': 'linear' } }, 'buildings');
     }
     if (shadeUrl) setTimeout(((u) => () => URL.revokeObjectURL(u))(shadeUrl), 2000);
     shadeUrl = url;
@@ -339,7 +350,7 @@ function drawList(di) {
   if (c.alt <= 0) msg = `Sola er nede kl. ${fmtH(st.hour)}.${di.rise !== null ? ` Den står opp ${fmtH(di.rise)} og går ned ${fmtH(di.set)}.` : ''} Lune og lettgåtte steder kommer øverst.`;
   else if (di.max.alt < 15) msg = `Lav vintersol (maks ${Math.round(di.max.alt)}°): heier og åser kaster lange skygger – se de mørke feltene i kartet. Åpne svaberg og strender mot sør får mest sol.`;
   const aqx = airAt(AQ, mk(st.hour));
-  const airMsg = aqx && aqx.lvl >= 2 ? `<div class="msg warn">Luftkvalitet i byen kl. ${fmtH(st.hour)}: <b>${aqx.label.toLowerCase()} forurensning</b> (varsel fra Meteorologisk institutt). Turer utenfor sentrum, i skog eller ved sjøen er bedre nå – særlig for barn og deg med astma.</div>` : '';
+  const airMsg = aqx && aqx.lvl >= 2 ? `<div class="msg warn">Luftkvalitet i Kristiansand sentrum kl. ${fmtH(st.hour)}: <b>${aqx.label.toLowerCase()} forurensning</b> (varsel fra Meteorologisk institutt). Turer utenfor byene, i skog, på heia eller ved sjøen er bedre nå – særlig for barn og deg med astma.</div>` : '';
   const fail = airMsg + (fcState === 'fail' && !st.manual ? '<div class="msg warn">Fikk ikke kontakt med Meteorologisk institutt. Vind er satt manuelt – åpne «Værdata» over for å justere.</div>' : '');
   if (m === 'meet') {
     const mm = st.act === 'tur' ? 'best' : st.act;
@@ -397,7 +408,7 @@ function openSheet(id) {
     <dt>Sol nå</dt><dd>${sc.su.k}${sc.su.p.alt > 0 ? ` (sola ${Math.round(sc.su.p.alt)}° over horisonten i ${dirName(sc.su.p.az)})` : ''}</dd>
     <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
     ${w ? `<dt>Vær</dt><dd>${Math.round(w.temp)}° · ${esc(symText(w.sym) || '')} · skydekke ${Math.round(w.cloud)} %${w.pr > 0 ? ` · ${num(w.pr)} mm/t` : ''}</dd>` : ''}
-    ${(() => { const a = airAt(AQ, mk(st.hour)); return a ? `<dt>Luft (byen)</dt><dd><span class="aqdot" style="background:${a.color}"></span>${a.label} forurensning${a.pm25 != null ? ` · PM2,5 ${Math.round(a.pm25)} µg/m³` : ''}</dd>` : ''; })()}
+    ${(() => { const a = airAt(AQS[s.id] || null, mk(st.hour)); return a ? `<dt>Luft</dt><dd><span class="aqdot" style="background:${a.color}"></span>${a.label} forurensning${a.pm25 != null ? ` · PM2,5 ${Math.round(a.pm25)} µg/m³` : ''}</dd>` : ''; })()}
     ${s.vern ? `<dt>Vern i nærheten</dt><dd>${s.vern.map((v) => `<a href="https://faktaark.naturbase.no/?id=${v.id}" target="_blank" rel="noopener">${esc(v.n)}</a> (${esc(v.f)})`).join(', ')}<br><span class="note">Egne regler kan gjelde, f.eks. for bål, ferdsel og hund. Se faktaarket.</span></dd>` : ''}
     <dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>
     <dt>Beste tid</dt><dd>${bw ? `${fmtH(bw.h)}–${fmtH(bw.h + 2)} (${bw.v}/100)` : '–'}</dd></dl>
@@ -414,6 +425,7 @@ function openSheet(id) {
     <h3>Inviter turfølget</h3><textarea id="inv">${esc(inv)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn" type="button" id="share">Del invitasjon</button><span class="note" id="shareMsg"></span></div>`;
   $('sheet').hidden = false; $('sheetPan').querySelector('[data-close]').focus();
+  if (!AQS[s.id]) loadAir(s.la, s.lo).then((a) => { AQS[s.id] = a; if (!$('sheet').hidden && $('shT') && $('shT').textContent === s.n) openSheet(id); }).catch(() => {});
   for (const k in markers) markers[k].getElement().classList.toggle('sel', k === id);
   $('flyTo').onclick = () => { closeSheets(); if (map) map.flyTo({ center: [s.lo, s.la], zoom: 14, pitch: st.is3d ? 62 : 0, duration: 1600 }); };
   $('share').onclick = async () => {
@@ -528,6 +540,6 @@ renderAll();
 initWind();
 initMap();
 refreshWeather(false);
-initDEM();
+setTimeout(initDEM, 800);
 loadAir(CENTER.la, CENTER.lo).then((a) => { AQ = a; renderAll(); }).catch(() => {});
 setInterval(() => { if (!document.hidden && !st.manual) refreshWeather(false); }, 15 * 60 * 1000);

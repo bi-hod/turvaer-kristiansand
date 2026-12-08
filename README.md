@@ -1,6 +1,6 @@
-# Turvær Kristiansand
+# Turvær Agder
 
-Mobilapp (PWA) som viser hvor det er gode turforhold i hele Kristiansand kommune, inkludert Søgne og Songdalen. Den virker på iPhone og Samsung/Android.
+Mobilapp (PWA) som viser hvor det er gode turforhold fra Lindesnes i vest til Arendal i øst og Hovden i nord. Den virker på iPhone og Samsung/Android.
 
 - **3D-kart** med terreng (MapLibre GL, Kartverket topo og AWS Terrain Tiles)
 - **Hus i 3D** fra OpenStreetMap (OpenFreeMap), med sollys fra riktig retning

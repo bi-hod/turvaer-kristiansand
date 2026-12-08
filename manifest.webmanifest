@@ -1,7 +1,7 @@
 {
-  "name": "Turvær Kristiansand",
+  "name": "Turvær Agder",
   "short_name": "Turvær",
-  "description": "Sol, skygge, vind og turforhold i hele Kristiansand kommune – 3D-kart med værdata fra Yr/MET.",
+  "description": "Sol, skygge, vind og turforhold fra Lindesnes til Arendal og Hovden – 3D-kart med værdata fra Yr/MET.",
   "lang": "nb",
   "start_url": "./",
   "scope": "./",
