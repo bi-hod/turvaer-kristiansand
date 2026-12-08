@@ -8,6 +8,7 @@ Mobilapp (PWA) som viser hvor det er gode turforhold fra Lindesnes i vest til Ar
 - **Vind**: værvarsel fra Meteorologisk institutt (samme data som Yr), justert for le per sted
 - **Turforslag fra UT.no** (fakta og lenker, i `js/ut.js`)
 - **Luftkvalitet** fra MET (`js/air.js`) og **verneområder** fra Naturbase
+- **Trykk i kartet eller søk** (Kartverkets stedsnavn) for sol, le, vær og luft på et hvilket som helst punkt, og lagre egne steder
 - **Gåavstand** fra parkering, **grillsteder**, **møteforslag** og **Nær meg**
 
 ## Rette eller legge til turområder

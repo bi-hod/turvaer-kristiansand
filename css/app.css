@@ -135,3 +135,18 @@ textarea { width: 100%; min-height: 84px; font: 16px Barlow, sans-serif; border:
 .chips button.on { background: var(--blue); color: #fff; }
 
 .aqdot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; vertical-align: 0; }
+
+.srch { position: relative; margin-bottom: 8px; max-width: 420px; }
+.srch input { width: 100%; min-height: 44px; border: 0; border-radius: 12px; padding: 0 14px; background: rgba(255,255,255,.96); color: #14232b; box-shadow: 0 1px 4px rgba(0,0,0,.2); }
+.hits { position: absolute; left: 0; right: 0; top: 48px; background: #fff; color: #14232b; border-radius: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.25); overflow: hidden; z-index: 5; }
+.hits[hidden] { display: none; }
+.hits button { display: block; width: 100%; text-align: left; border: 0; background: #fff; padding: 10px 14px; min-height: 44px; border-bottom: 1px solid #eef2f3; cursor: pointer; }
+.hits button small { display: block; color: #566870; font-size: 13px; }
+.hits .note { padding: 10px 14px; margin: 0; color: #566870; }
+.pin { width: 26px; height: 34px; background: #d2452b; border: 3px solid #fff; border-radius: 50% 50% 50% 0; transform: rotate(-45deg); transform-origin: center; box-shadow: 0 2px 6px rgba(0,0,0,.35); margin-bottom: 10px; }
+.mk.mine .dot { border-radius: 6px; }
+.moreh { font-size: 24px; margin: 18px 0 6px; }
+.more { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; }
+.more h3 { font-size: 19px; }
+.more ul { margin: 6px 0 0; padding-left: 20px; }
+.more .chips { flex-wrap: wrap; }

@@ -1,8 +1,9 @@
 import { SPOTS, AREAS, CENTER } from './spots.js';
 import { sunPos, dayInfo } from './sun.js';
 import { loadForecasts, wxAt, lastTime, symText } from './weather.js';
-import { ensure, pointShadow, buildGrid, DEM_URL } from './dem.js';
-import { UT_TOURS } from './ut.js';
+import { ensure, pointShadow, buildGrid, heightAt, DEM_URL } from './dem.js';
+import { searchPlaces, reversePlace } from './places.js';
+import { UT_TOURS, MORE_TIPS } from './ut.js';
 import { loadAir, airAt } from './air.js';
 
 const $ = (id) => document.getElementById(id);
@@ -17,7 +18,16 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 const inSec = (a, [a1, a2]) => (a1 <= a2 ? a >= a1 && a <= a2 : a >= a1 || a <= a2);
 const dirName = (d) => DIRS[Math.round(((d % 360) + 360) % 360 / 45) % 8];
 function km(a, b, c, d) { const x = (d - b) * R * Math.cos((a + c) / 2 * R), y = (c - a) * R; return Math.sqrt(x * x + y * y) * 6371; }
-const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k, m: Math.max(1, Math.round(k / 4.5 * 60 + (s.up || 0) / 10)) }; };
+const walk = (s) => { if (s.auto) return { k: 0, m: 0 }; const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k, m: Math.max(1, Math.round(k / 4.5 * 60 + (s.up || 0) / 10)) }; };
+
+/* ---------- mine steder (lagret på telefonen) ---------- */
+const autoSpot = (o) => ({ auto: true, a: o.a || '', t: o.t || 'Eget sted', p: '', pla: o.la, plo: o.lo, open: [0, 360], hor: 2, exp: [[0, 360]], ef: 1, lee: 1, grill: 'ukjent', bad: false, ter: '', uu: false, tip: '', ...o });
+let MINE = [];
+try { MINE = JSON.parse(localStorage.getItem('turvaer:mine') || '[]'); } catch { MINE = []; }
+for (const m of MINE) SPOTS.push(autoSpot(m));
+const saveMine = () => { try { localStorage.setItem('turvaer:mine', JSON.stringify(MINE)); } catch { /* ok */ } };
+let TMP = null; // punkt valgt i kartet
+const getSpot = (id) => (id === 'tmp' ? TMP : SPOTS.find((x) => x.id === id));
 
 /* ---------- tilstand ---------- */
 const now0 = new Date();
@@ -52,9 +62,27 @@ function sunAt(s, h) {
   return { v, k, c, p };
 }
 function wx(s, h) { return st.manual ? null : wxAt(FC[s.id], mk(h)); }
+// Le fra terrenget: hvor høyt stiger terrenget mot vinden innen 2,4 km?
+const SH = {};
+function shelter(s, wd) {
+  const k = s.id + ':' + Math.round(wd / 15);
+  if (SH[k] != null) return SH[k];
+  const h0 = heightAt(s.lo, s.la); if (h0 == null) return .8;
+  const mLat = 111320, mLon = 111320 * Math.cos(s.la * R);
+  let m = -90, ok = true;
+  for (let d = 150; d <= 2400; d += 150) {
+    const h = heightAt(s.lo + Math.sin(wd * R) * d / mLon, s.la + Math.cos(wd * R) * d / mLat);
+    if (h == null) { ok = false; break; }
+    m = Math.max(m, Math.atan2(h - h0, d) / R);
+  }
+  const f = m > 10 ? .25 : m > 6 ? .4 : m > 3 ? .6 : m > 1 ? .8 : 1;
+  if (ok) SH[k] = f;
+  return f;
+}
 function windAt(s, h) {
   const w = wx(s, h);
   const wd = w ? w.wd : st.mwd, ws = w ? w.ws : st.mws;
+  if (s.auto) { const f = shelter(s, wd); return { eff: ws * f, ws, wd, open: f > .7, src: w ? 'met' : 'manuell', w, f }; }
   const open = s.exp.some((r) => inSec(wd, r));
   return { eff: ws * (open ? s.ef : s.lee), ws, wd, open, src: w ? 'met' : 'manuell', w };
 }
@@ -65,7 +93,7 @@ function score(s, h, mode) {
   const su = sunAt(s, h), wi = windAt(s, h), wk = walk(s), w = wi.w;
   let wp = 35 * Math.max(0, 1 - wi.eff / 9);
   if (mode === 'grill') wp = wi.eff <= 5 ? 35 : Math.max(0, 35 - (wi.eff - 5) * 8);
-  const walkP = 20 * Math.max(0, 1 - wk.m / 40);
+  const walkP = s.auto ? 10 : 20 * Math.max(0, 1 - wk.m / 40);
   let t = mode === 'bad' ? su.v * 55 + wp * .8 + walkP : su.v * 45 + wp + walkP;
   if (su.k === 'Mørkt' || su.k === 'Skumring') t *= .35;
   if (w && w.pr > .2) t -= Math.min(30, 12 + w.pr * 8);
@@ -133,6 +161,7 @@ function initMap() {
     addMarkers(); drawAll(); onZoom();
   });
   map.on('zoom', onZoom);
+  map.on('click', (e) => { showHits([]); openPoint(e.lngLat.lng, e.lngLat.lat); });
   map.on('moveend', () => { const p = sunPos(mk(st.hour), CENTER.la, CENTER.lo); if (p.alt > 0) requestShade(); });
   map.on('rotate', () => windCanvas.dirty = true);
 }
@@ -151,23 +180,23 @@ function setBase(k) {
   for (const b of Object.keys(BASES)) map.setLayoutProperty('base-' + b, 'visibility', b === k ? 'visible' : 'none');
   drawAll();
 }
-function addMarkers() {
-  for (const s of SPOTS) {
+function addMarker(s) {
+  if (!s.auto) {
     const pk = document.createElement('div'); pk.className = 'pk'; pk.textContent = 'P'; pk.title = s.p;
     new maplibregl.Marker({ element: pk }).setLngLat([s.plo, s.pla]).addTo(map);
   }
-  for (const s of SPOTS) {
-    const el = document.createElement('div');
-    el.className = 'mk'; el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', s.n);
-    el.innerHTML = `<svg class="arr" viewBox="0 0 44 44"><g><line x1="22" y1="22" x2="22" y2="4" stroke="#1d5a78" stroke-width="3" stroke-linecap="round"/><path d="M16 9 L22 1 L28 9 Z" fill="#1d5a78"/></g></svg><div class="dot"></div><div class="nm">${esc(s.n.split(' – ')[0].replace('Songdalselva ved ', ''))}</div>`;
-    el.addEventListener('click', (e) => { e.stopPropagation(); openSheet(s.id); });
-    el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(s.id); } });
-    markers[s.id] = new maplibregl.Marker({ element: el }).setLngLat([s.lo, s.la]).addTo(map);
-  }
+  const el = document.createElement('div');
+  el.className = 'mk' + (s.auto ? ' mine' : ''); el.tabIndex = 0; el.setAttribute('role', 'button'); el.setAttribute('aria-label', s.n);
+  el.innerHTML = `<svg class="arr" viewBox="0 0 44 44"><g><line x1="22" y1="22" x2="22" y2="4" stroke="#1d5a78" stroke-width="3" stroke-linecap="round"/><path d="M16 9 L22 1 L28 9 Z" fill="#1d5a78"/></g></svg><div class="dot"></div><div class="nm">${esc(s.n.split(' – ')[0].replace('Songdalselva ved ', ''))}</div>`;
+  el.addEventListener('click', (e) => { e.stopPropagation(); openSheet(s.id); });
+  el.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openSheet(s.id); } });
+  markers[s.id] = new maplibregl.Marker({ element: el }).setLngLat([s.lo, s.la]).addTo(map);
 }
+function addMarkers() { for (const s of SPOTS.filter((x) => !x.auto)) addMarker(s); for (const s of SPOTS.filter((x) => x.auto)) addMarker(s); }
 function drawMarkers() {
   if (!mapReady) return;
   for (const s of SPOTS) {
+    if (!markers[s.id]) continue;
     const sc = score(s, st.hour, 'best'), el = markers[s.id].getElement();
     el.querySelector('.dot').style.background = sc.su.c;
     el.classList.toggle('windy', sc.wi.eff > 7);
@@ -337,7 +366,7 @@ function badges(sc, s) {
     + `<span class="${sc.wi.eff > 7 ? 'w3' : ''}">Vind ${num(sc.wi.eff)} m/s</span>`
     + (w ? `<span>${Math.round(w.temp)}°</span>` : '')
     + (w && w.pr > .1 ? `<span class="rain">${num(w.pr)} mm/t</span>` : '')
-    + `<span>${sc.wk.m} min fra P</span>`
+    + (s.auto ? '' : `<span>${sc.wk.m} min fra P</span>`)
     + (st.me ? `<span>${num(km(st.me[1], st.me[0], s.pla, s.plo), 1)} km unna</span>` : '')
     + (s.grill === 'egnet' ? '<span>Grill: egnet</span>' : s.grill === 'sjekk' ? '<span>Grill: sjekk skilt</span>' : '');
 }
@@ -381,38 +410,118 @@ function tourCard(t) {
   const s = t.spot && SPOTS.find((x) => x.id === t.spot), sc = s ? score(s, st.hour, 'best') : null;
   return `<div class="card ut"><div class="meta"><span>${esc(t.area)}${s ? ' · ' + esc(s.n) : ''}</span>${sc ? `<b>${sc.t}</b>` : ''}</div>
     <h3>${esc(t.title)}</h3><p class="facts">${tourFacts(t).map(esc).join(' · ')}</p><p class="tip">${esc(t.tip)}</p>
-    ${sc ? `<div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>` : '<p class="note">Ikke koblet til et sted i kartet ennå – forholdene vises ikke.</p>'}
-    <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les på UT.no</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : ''}</div></div>`;
+    ${sc ? `<div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>` : '<p class="note">Ikke koblet til et sted i kartet ennå. Trykk i kartet der turen går for å se sol og vind.</p>'}
+    <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les hos ${esc(t.src || 'UT.no')}</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : t.find ? `<button class="btn" type="button" data-find="${esc(t.find)}">Finn i kartet</button>` : ''}</div></div>`;
 }
 function drawUT() {
   const areas = ['Alle', ...new Set(UT_TOURS.map(utReg))];
   let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || utReg(t) === st.utArea);
   const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return s ? score(s, st.hour, 'best').t : -1; };
   list = list.map((t) => ({ t, v: sv(t) })).sort((a, b) => b.v - a.v).map((x) => x.t);
-  return `<div class="msg">Turforslag fra <a href="https://ut.no/" target="_blank" rel="noopener">UT.no</a> (DNT), sortert etter forholdene akkurat nå. Les alltid hele beskrivelsen på UT.no før du går.</div>
+  const more = MORE_TIPS.map((m) => `<div class="more"><h3><a href="${esc(m.url)}" target="_blank" rel="noopener">${esc(m.src)}</a></h3><p class="note">${esc(m.note)}</p>
+    ${m.names ? `<div class="seg chips">${m.names.map((n) => `<button type="button" data-find="${esc(n.split(' – ')[0])}">${esc(n)}</button>`).join('')}</div><p class="note">Trykk et navn for å finne det i kartet og se sol og vind.</p>` : ''}
+    ${m.links ? `<ul>${m.links.map(([n, u]) => `<li><a href="${esc(u)}" target="_blank" rel="noopener">${esc(n)}</a></li>`).join('')}</ul>` : ''}</div>`).join('');
+  return `<div class="msg">Turforslag fra <a href="https://ut.no/" target="_blank" rel="noopener">UT.no</a> (DNT) og andre kilder, sortert etter forholdene akkurat nå. Les alltid hele beskrivelsen hos kilden før du går.</div>
     <div class="seg chips" id="utAreas">${areas.map((a) => `<button type="button" data-uta="${esc(a)}" class="${a === st.utArea ? 'on' : ''}">${esc(a)}</button>`).join('')}</div>
-    <div class="list">${list.map(tourCard).join('')}</div>`;
+    <div class="list">${list.map(tourCard).join('')}</div><h2 class="moreh">Flere turtips</h2>${more}`;
 }
+
+/* ---------- punkt i kartet ---------- */
+let pin = null, ptSeq = 0;
+function autoRows(s) {
+  const h = heightAt(s.lo, s.la);
+  return `<dt>Sted</dt><dd>${esc(s.place || 'Punkt i kartet')}${s.a ? ' · ' + esc(s.a) : ''}<br><span class="note">${s.la.toFixed(5)}, ${s.lo.toFixed(5)}</span></dd>
+    ${h != null ? `<dt>Høyde</dt><dd>ca. ${Math.round(h)} moh.</dd>` : ''}
+    <dt>Merk</dt><dd class="note">Sol og le regnes ut fra terrenget. Skog og bygninger rundt punktet er ikke med, og parkering er ukjent.</dd>`;
+}
+function nearbyHtml(s) {
+  const near = SPOTS.filter((x) => x.id !== s.id && !x.auto).map((x) => ({ x, d: km(s.la, s.lo, x.la, x.lo) })).filter((r) => r.d < 8).sort((a, b) => a.d - b.d).slice(0, 5);
+  const ids = new Set(near.map((r) => r.x.id));
+  const tours = UT_TOURS.filter((t) => t.spot && ids.has(t.spot)).slice(0, 5);
+  if (!near.length) return '';
+  return `<h3>I nærheten</h3>${near.map((r) => { const sc = score(r.x, st.hour, 'best'); return `<p style="margin:6px 0"><button class="btn" type="button" data-open="${r.x.id}">${esc(r.x.n)}</button> <span class="note">${num(r.d)} km · ${sc.su.k.toLowerCase()} · ${sc.t}/100</span></p>`; }).join('')}
+    ${tours.length ? `<p class="note" style="margin-top:8px">Turforslag her: ${tours.map((t) => `<a href="${esc(t.url)}" target="_blank" rel="noopener">${esc(t.title)}</a>`).join(', ')}</p>` : ''}`;
+}
+async function openPoint(lng, lat, name) {
+  const seq = ++ptSeq;
+  for (const k in SH) if (k.startsWith('tmp:')) delete SH[k];
+  delete AQS.tmp; delete FC.tmp;
+  TMP = autoSpot({ id: 'tmp', n: name || 'Valgt punkt', t: 'Punkt i kartet', la: lat, lo: lng, place: name || '' });
+  if (map) {
+    if (!pin) { const el = document.createElement('div'); el.className = 'pin'; pin = new maplibregl.Marker({ element: el, anchor: 'bottom' }); }
+    pin.setLngLat([lng, lat]).addTo(map);
+  }
+  openSheet('tmp');
+  const jobs = [
+    ensure([lng - .14, lat - .08, lng + .14, lat + .08], 10),
+    loadForecasts([{ id: 'tmp', la: lat, lo: lng }]).then((r) => { if (r.data.tmp) FC.tmp = r.data.tmp; }),
+    loadAir(lat, lng).then((a) => { AQS.tmp = a; }).catch(() => {})
+  ];
+  if (!name) jobs.push(reversePlace(lat, lng).then((p) => { if (p && TMP && seq === ptSeq) { TMP.n = p.dist != null && p.dist > 120 ? `Ved ${p.name}` : p.name; TMP.place = `${p.name}${p.type ? ' (' + p.type.toLowerCase() + ')' : ''}`; TMP.a = p.kommune || ''; } }).catch(() => {}));
+  await Promise.all(jobs);
+  if (seq === ptSeq && !$('sheet').hidden && getSpot('tmp') === TMP) openSheet('tmp');
+}
+function saveTmp() {
+  if (!TMP) return;
+  const o = { id: 'my' + Date.now().toString(36), n: TMP.n, a: TMP.a, t: 'Mitt sted', la: TMP.la, lo: TMP.lo, place: TMP.place };
+  MINE.push(o); saveMine();
+  const sp = autoSpot(o); SPOTS.push(sp);
+  if (FC.tmp) FC[sp.id] = FC.tmp; if (AQS.tmp) AQS[sp.id] = AQS.tmp;
+  if (mapReady) addMarker(sp);
+  if (pin) pin.remove();
+  TMP = null; openSheet(sp.id); renderAll();
+}
+function delMine(id) {
+  MINE = MINE.filter((m) => m.id !== id); saveMine();
+  const i = SPOTS.findIndex((x) => x.id === id); if (i >= 0) SPOTS.splice(i, 1);
+  if (markers[id]) { markers[id].remove(); delete markers[id]; }
+  closeSheets(); renderAll();
+}
+
+/* ---------- stedssøk ---------- */
+let qT = 0, hits = [];
+function showHits(list, msg) {
+  hits = list; const box = $('hits');
+  box.innerHTML = msg ? `<p class="note">${esc(msg)}</p>` : list.map((h, i) => `<button type="button" data-hit="${i}"><b>${esc(h.name)}</b><small>${esc([h.type, h.kommune].filter(Boolean).join(' · '))}</small></button>`).join('');
+  box.hidden = !msg && !list.length;
+}
+async function runSearch(q, go) {
+  q = q.trim(); if (q.length < 2) { showHits([]); return; }
+  const lq = q.toLowerCase();
+  const local = SPOTS.filter((s) => s.n.toLowerCase().includes(lq)).slice(0, 4).map((s) => ({ name: s.n, type: s.auto ? 'Mitt sted' : 'Turområde i appen', kommune: s.a, lat: s.la, lon: s.lo, id: s.id }));
+  let remote = [];
+  try { remote = await searchPlaces(q); } catch { if (!local.length) { showHits([], 'Fikk ikke kontakt med Kartverkets stedsnavn. Prøv igjen, eller trykk i kartet.'); return; } }
+  const list = [...local, ...remote].slice(0, 8);
+  if (go && list.length) { pickHit(list[0]); return; }
+  showHits(list, list.length ? '' : `Fant ingen steder i Agder som heter «${q}».`);
+}
+function pickHit(h) {
+  showHits([]); $('q').blur();
+  if (map) map.flyTo({ center: [h.lon, h.lat], zoom: 14, pitch: st.is3d ? 60 : 0, duration: 1600 });
+  if (h.id) openSheet(h.id); else openPoint(h.lon, h.lat, h.name).then(() => { if (TMP && h.name) { TMP.place = `${h.name}${h.type ? ' (' + h.type.toLowerCase() + ')' : ''}`; TMP.a = h.kommune || TMP.a; if (!$('sheet').hidden && getSpot('tmp') === TMP) openSheet('tmp'); } });
+}
+function findName(n) { $('q').value = n; window.scrollTo({ top: 0, behavior: 'smooth' }); runSearch(n, true); }
 
 /* ---------- detaljark ---------- */
 function openSheet(id) {
-  const s = SPOTS.find((x) => x.id === id); if (!s) return;
+  const s = getSpot(id); if (!s) return;
   const sc = score(s, st.hour, 'best'), wk = walk(s), bw = bestWin(s, 'best');
   const hrs = []; for (let h = 6; h <= 22; h++) hrs.push({ h, su: sunAt(s, h + .5), wi: windAt(s, h + .5) });
   const [y, m, d] = st.date.split('-');
-  const inv = `Tur til ${s.n} ${d}.${m}.? Vi møtes kl. ${bw ? fmtH(bw.h) : fmtH(st.hour)} på ${s.p} – ca. ${wk.m} min å gå (${num(wk.k)} km).`;
+  const inv = s.auto ? `Tur til ${s.n} ${d}.${m}.? Vi møtes kl. ${bw ? fmtH(bw.h) : fmtH(st.hour)}. Kart: https://www.google.com/maps?q=${s.la.toFixed(5)},${s.lo.toFixed(5)}`
+    : `Tur til ${s.n} ${d}.${m}.? Vi møtes kl. ${bw ? fmtH(bw.h) : fmtH(st.hour)} på ${s.p} – ca. ${wk.m} min å gå (${num(wk.k)} km).`;
   const w = sc.w;
   $('sheetPan').innerHTML = `<div class="row between"><span class="note">${esc(s.a)} · ${esc(s.t)}</span><button class="btn" type="button" data-close>Lukk</button></div>
     <h2 id="shT">${esc(s.n)}</h2><div class="bd">${badges(sc, s)}</div><p>${esc(s.tip)}</p>
-    <dl><dt>Parkering</dt><dd>${esc(s.p)}</dd>
+    <dl>${s.auto ? autoRows(s) : `<dt>Parkering</dt><dd>${esc(s.p)}</dd>
     <dt>Gange</dt><dd>ca. ${num(wk.k)} km, ${wk.m} min · ${esc(s.ter)}</dd>
-    <dt>Tilgjengelig</dt><dd>${s.uu ? 'Lettgått, egnet for vogn' : 'Ikke tilrettelagt for rullestol/vogn'}</dd>
+    <dt>Tilgjengelig</dt><dd>${s.uu ? 'Lettgått, egnet for vogn' : 'Ikke tilrettelagt for rullestol/vogn'}</dd>`}
     <dt>Sol nå</dt><dd>${sc.su.k}${sc.su.p.alt > 0 ? ` (sola ${Math.round(sc.su.p.alt)}° over horisonten i ${dirName(sc.su.p.az)})` : ''}</dd>
-    <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
+    <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${s.auto ? (sc.wi.f >= 1 ? ', åpent mot vinden' : sc.wi.f > .5 ? ', delvis i le av terrenget' : ', i le av terrenget') : sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
     ${w ? `<dt>Vær</dt><dd>${Math.round(w.temp)}° · ${esc(symText(w.sym) || '')} · skydekke ${Math.round(w.cloud)} %${w.pr > 0 ? ` · ${num(w.pr)} mm/t` : ''}</dd>` : ''}
     ${(() => { const a = airAt(AQS[s.id] || null, mk(st.hour)); return a ? `<dt>Luft</dt><dd><span class="aqdot" style="background:${a.color}"></span>${a.label} forurensning${a.pm25 != null ? ` · PM2,5 ${Math.round(a.pm25)} µg/m³` : ''}</dd>` : ''; })()}
     ${s.vern ? `<dt>Vern i nærheten</dt><dd>${s.vern.map((v) => `<a href="https://faktaark.naturbase.no/?id=${v.id}" target="_blank" rel="noopener">${esc(v.n)}</a> (${esc(v.f)})`).join(', ')}<br><span class="note">Egne regler kan gjelde, f.eks. for bål, ferdsel og hund. Se faktaarket.</span></dd>` : ''}
-    <dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>
+    ${s.auto ? '' : `<dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>`}
     <dt>Beste tid</dt><dd>${bw ? `${fmtH(bw.h)}–${fmtH(bw.h + 2)} (${bw.v}/100)` : '–'}</dd></dl>
     <h3>Time for time</h3>
     <div class="hours"><table><tr><th>Kl.</th>${hrs.map((x) => `<td>${pad(x.h)}</td>`).join('')}</tr>
@@ -421,15 +530,19 @@ function openSheet(id) {
     <tr><th>Temp</th>${hrs.map((x) => `<td>${x.wi.w ? Math.round(x.wi.w.temp) + '°' : '–'}</td>`).join('')}</tr>
     <tr><th>Regn</th>${hrs.map((x) => `<td>${x.wi.w && x.wi.w.pr > .05 ? num(x.wi.w.pr) : ''}</td>`).join('')}</tr></table></div>
     <p class="note">Vind i m/s justert for le. Grå = skygge eller mørkt, gul = sol.</p>
-    <div class="row" style="margin:12px 0"><a class="btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="https://www.google.com/maps/dir/?api=1&destination=${s.pla},${s.plo}" target="_blank" rel="noopener">Veibeskrivelse til P</a>
-    <button class="btn" type="button" id="flyTo">Vis i kartet</button></div>
+    <div class="row" style="margin:12px 0"><a class="btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="https://www.google.com/maps/dir/?api=1&destination=${s.pla},${s.plo}" target="_blank" rel="noopener">${s.auto ? 'Veibeskrivelse hit' : 'Veibeskrivelse til P'}</a>
+    <button class="btn" type="button" id="flyTo">Vis i kartet</button>
+    ${s.id === 'tmp' ? '<button class="btn" type="button" id="saveMine">Lagre som mitt sted</button>' : s.auto ? '<button class="btn" type="button" id="delMine">Fjern fra mine steder</button>' : ''}</div>
+    ${s.auto ? nearbyHtml(s) : ''}
     ${(() => { const ts = UT_TOURS.filter((t) => t.spot === s.id); return ts.length ? `<h3>Turforslag fra UT.no</h3>${ts.map((t) => `<p style="margin:6px 0"><a href="${esc(t.url)}" target="_blank" rel="noopener"><b>${esc(t.title)}</b></a><br><span class="note">${tourFacts(t).map(esc).join(' · ')}</span></p>`).join('')}` : ''; })()}
     <h3>Inviter turfølget</h3><textarea id="inv">${esc(inv)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn" type="button" id="share">Del invitasjon</button><span class="note" id="shareMsg"></span></div>`;
   $('sheet').hidden = false; $('sheetPan').querySelector('[data-close]').focus();
-  if (!AQS[s.id]) loadAir(s.la, s.lo).then((a) => { AQS[s.id] = a; if (!$('sheet').hidden && $('shT') && $('shT').textContent === s.n) openSheet(id); }).catch(() => {});
+  if (!AQS[s.id]) loadAir(s.la, s.lo).then((a) => { AQS[s.id] = a; if (!$('sheet').hidden && getSpot(id) === s) openSheet(id); }).catch(() => {});
   for (const k in markers) markers[k].getElement().classList.toggle('sel', k === id);
   $('flyTo').onclick = () => { closeSheets(); if (map) map.flyTo({ center: [s.lo, s.la], zoom: 14, pitch: st.is3d ? 62 : 0, duration: 1600 }); };
+  if ($('saveMine')) $('saveMine').onclick = () => saveTmp();
+  if ($('delMine')) $('delMine').onclick = () => delMine(s.id);
   $('share').onclick = async () => {
     const text = $('inv').value;
     try { if (navigator.share) { await navigator.share({ text }); return; } await navigator.clipboard.writeText(text); $('shareMsg').textContent = 'Kopiert'; }
@@ -528,6 +641,12 @@ $('refresh').addEventListener('click', () => { st.manual = false; refreshWeather
 $('wxNow').addEventListener('click', () => { $('wxsrc').open = true; $('wxsrc').scrollIntoView({ behavior: 'smooth', block: 'center' }); });
 document.addEventListener('click', (e) => { if (e.target.matches('.sheet') || e.target.closest('[data-close]')) closeSheets(); });
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeSheets(); });
+
+$('srch').addEventListener('submit', (e) => { e.preventDefault(); runSearch($('q').value, true); });
+$('q').addEventListener('input', (e) => { clearTimeout(qT); const v = e.target.value; qT = setTimeout(() => runSearch(v, false), 300); });
+$('hits').addEventListener('click', (e) => { const b = e.target.closest('[data-hit]'); if (b) pickHit(hits[+b.dataset.hit]); });
+document.addEventListener('click', (e) => { const f = e.target.closest('[data-find]'); if (f) { closeSheets(); findName(f.dataset.find); } });
+$('sheetPan').addEventListener('click', (e) => { const o = e.target.closest('[data-open]'); if (o) openSheet(o.dataset.open); });
 
 /* PWA */
 let deferred = null;

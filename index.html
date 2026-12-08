@@ -33,6 +33,7 @@
     <div id="map"></div>
     <canvas id="windfx" aria-hidden="true"></canvas>
     <div class="maptop">
+      <form class="srch" id="srch" role="search"><input id="q" type="search" placeholder="Søk sted, f.eks. Hamrevann" autocomplete="off" aria-label="Søk etter sted"><div class="hits" id="hits" hidden></div></form>
       <div class="seg" id="areas" role="group" aria-label="Utsnitt"></div>
     </div>
     <div class="maptools">
@@ -70,7 +71,7 @@
       <button class="tab" data-m="grill" role="tab">Grill</button>
       <button class="tab" data-m="bad" role="tab">Sol og bad</button>
       <button class="tab" data-m="meet" role="tab">Møtes</button>
-      <button class="tab" data-m="ut" role="tab">UT.no-turer</button>
+      <button class="tab" data-m="ut" role="tab">Turforslag</button>
       <button class="tab" data-m="all" role="tab">Alle steder</button>
     </div>
     <div id="out" aria-live="polite"></div>
@@ -79,7 +80,7 @@
       <p><b>Grill og bål:</b> Fra 15. april til 15. september er det forbudt å gjøre opp ild i eller nær skog og annen utmark uten tillatelse. Grill bare der det er lov og trygt (sand eller stein, stativ – aldri rett på svaberg eller gress), og følg skilting og meldinger fra brannvesenet.</p>
       <p><b>Slik regnes det:</b> Solas høyde og retning beregnes for valgt tid. Skygger fra terrenget regnes ut fra høydedata. Husene i 3D kommer fra OpenStreetMap og lyses opp fra solas retning, men skyggene fra husene regnes ikke ut; skog og bebyggelse rundt hvert sted er anslått. Vind, temperatur, skydekke og nedbør kommer fra værvarselet for hvert sted, justert for om stedet ligger åpent eller i le. Gangtid er luftlinje × 1,35 i 4,5 km/t.</p>
       <p>Plasseringer, parkering og gangtider er omtrentlige – sjekk skilting og kart før du drar.</p>
-      <p class="credits">Værdata og luftkvalitet: <a href="https://www.yr.no/nb">Meteorologisk institutt / Yr</a> (CC BY 4.0) · Verneområder: <a href="https://www.naturbase.no/">Naturbase</a>, Miljødirektoratet (NLOD) · Turforslag: <a href="https://ut.no/">UT.no</a> · Kart: © Kartverket, © OpenStreetMap-bidragsytere · Bygninger: OpenFreeMap / OpenMapTiles · Terreng: AWS Terrain Tiles (Mapzen) · Kartmotor: MapLibre</p>
+      <p class="credits">Værdata og luftkvalitet: <a href="https://www.yr.no/nb">Meteorologisk institutt / Yr</a> (CC BY 4.0) · Verneområder: <a href="https://www.naturbase.no/">Naturbase</a>, Miljødirektoratet (NLOD) · Turforslag: <a href="https://ut.no/">UT.no</a>, Fædrelandsvennen, Midt-Agder friluftsråd og Visit Sørlandet · Stedsnavn: Kartverket · Kart: © Kartverket, © OpenStreetMap-bidragsytere · Bygninger: OpenFreeMap / OpenMapTiles · Terreng: AWS Terrain Tiles (Mapzen) · Kartmotor: MapLibre</p>
     </footer>
   </section>
 </main>

@@ -1,3 +1,4 @@
+// Turforslag hentet fra UT.no og andre kilder (src). Uten src = UT.no.
 // Turforslag hentet fra UT.no (Den Norske Turistforening m.fl.). Fakta (lengde, tid, grad, stigning)
 // er fra UT.no; tipsene er korte egne oppsummeringer. Les full beskrivelse på UT.no før du går.
 // spot = id i SPOTS der turen starter/går (for sol- og vindvurdering), null hvis ikke koblet.
@@ -52,5 +53,25 @@ export const UT_TOURS = [
   { id: 'u44', spot: null, area: 'Bykle', title: 'Sæbyggjenuten – Sørlandets høyeste punkt', km: 27.2, time: '12 t', level: 'Svært krevende', kind: 'Rundtur', hm: 1321, season: 'Jun–okt', url: 'https://ut.no/turforslag/1110654/sbyggjenuten-srlandets-hyeste-punkt', tip: 'Lang heldagstur fra Berdalen – for erfarne fjellfolk.' },
   { id: 'u45', spot: 'evj', area: 'Evje og Hornnes', title: 'Gruveblikk – dagsturhytta i Evje og Hornnes', km: null, time: null, level: null, kind: 'Turmål', hm: null, season: null, url: 'https://ut.no/hytte/101239900/gruveblikk-dagsturhytta-i-evje-og-hornnes-kommune', tip: 'Ved Flåt gruveområde nær Evje, med utsikt over Setesdal og Otra.' },
   { id: 'u46', spot: 'byf', area: 'Bygland', title: '«Utsikten» – dagsturhytta i Bygland', km: null, time: null, level: null, kind: 'Turmål', hm: null, season: null, url: 'https://ut.no/turforslag/1112176868', tip: 'Start ved Årdal kyrkje på Grendi, like nord for Byglandsfjord.' },
-  { id: 'u47', spot: 'val', area: 'Valle', title: 'Lauvåsloptet – dagsturhytta i Valle', km: null, time: null, level: null, kind: 'Turmål', hm: null, season: null, url: 'https://ut.no/turforslag/1112172591/fottur-til-lauvasloptet-dagsturhytta-i-valle-kommune', tip: 'Panoramautsikt over Valle sentrum og fjellene rundt. Barnevennlig.' }
+  { id: 'u47', spot: 'val', area: 'Valle', title: 'Lauvåsloptet – dagsturhytta i Valle', km: null, time: null, level: null, kind: 'Turmål', hm: null, season: null, url: 'https://ut.no/turforslag/1112172591/fottur-til-lauvasloptet-dagsturhytta-i-valle-kommune', tip: 'Panoramautsikt over Valle sentrum og fjellene rundt. Barnevennlig.' },
+  // ---- Fra Fædrelandsvennen: «Ti flotte turer i Kristiansand» (fakta oppsummert)
+  { id: 'f1', src: 'Fædrelandsvennen', spot: 'otr', area: 'Sentrum', title: 'Strandpromenaden og Otra', km: null, time: '1 t 30 min', level: 'Enkel', kind: 'Rundtur', hm: null, season: 'Hele året', url: 'https://www.fvn.no/krsby/n/5047Jb/ut-paa-tur-i-finvaeret-her-er-ti-flotte-turer-i-kristiansand', tip: 'Fra Markens langs promenaden og Otra, tilbake via Eg.' },
+  { id: 'f2', src: 'Fædrelandsvennen', spot: 'ban', area: 'Sentrum nord', title: 'Hellerstønuten (166 moh.)', km: null, time: null, level: null, kind: 'Topptur', hm: null, season: 'Hele året', url: 'https://www.fvn.no/krsby/n/5047Jb/ut-paa-tur-i-finvaeret-her-er-ti-flotte-turer-i-kristiansand', tip: 'Bymarkas høyeste topp – forbi tredje Stampe og videre langs lysløypa.' },
+  { id: 'f3', src: 'Fædrelandsvennen', spot: null, area: 'Vågsbygd', title: 'Bruliheia i Kjosdalen', km: 7, time: '2–3 t', level: null, kind: 'Rundtur', hm: null, season: null, url: 'https://www.fvn.no/krsby/n/5047Jb/ut-paa-tur-i-finvaeret-her-er-ti-flotte-turer-i-kristiansand', tip: 'Parkering ved Kjos gård.', find: 'Bruliheia' },
+  { id: 'f4', src: 'Fædrelandsvennen', spot: null, area: 'Vågsbygd', title: 'Buvannet rundt', km: null, time: '2–3 t', level: null, kind: 'Rundtur', hm: null, season: null, url: 'https://www.fvn.no/krsby/n/5047Jb/ut-paa-tur-i-finvaeret-her-er-ti-flotte-turer-i-kristiansand', tip: 'Fra Voie kirke på grussti forbi Møvigknatten.', find: 'Buvannet' },
+  { id: 'f5', src: 'Fædrelandsvennen', spot: null, area: 'Justvik', title: 'Slettehei', km: null, time: '1–2 t', level: null, kind: 'Topptur', hm: null, season: null, url: 'https://www.fvn.no/krsby/n/5047Jb/ut-paa-tur-i-finvaeret-her-er-ti-flotte-turer-i-kristiansand', tip: 'Utsiktstårn på 277 moh. mellom Justvik og Ålefjær; parker ved Gruetjønn.', find: 'Slettehei' }
+];
+
+// Flere turtips uten fakta i appen – navnene kan søkes opp i kartet
+export const MORE_TIPS = [
+  { src: 'Midt-Agder friluftsråd', url: 'https://www.midt-agderfriluft.no/tur-aktivitet/turtips', note: 'Turbeskrivelser som PDF, mest rundt Kristiansand.', names: ['Bertesbukta – Fylkesmuseet', 'Bymarka nord', 'Fagerholt – Stitjønn', 'Flogvarden', 'Gill – Kyrtjønn – Sødalsmyra', 'Grovannet', 'Gråmannen', 'Hovedturløypa', 'Krogvannet', 'Skråstadheia', 'Lochners løype og Bærvannsstien', 'Otra elvepark', 'Aberdalsheia – Lindalsheia', 'Bråvann – Svingervann', 'Dikeelva', 'Havsyn', 'Krigeknuten – Skråstadvarden', 'Kråketjønnheia', 'Liråsen', 'Løkkeheia', 'Moseidvarden', 'Olavsheia', 'Skottevig – Hæstadveden', 'Slettehei – Kostøl', 'Strai – Aurebekkvannet', 'Sukkestøl – Holte – Fageråsen'] },
+  { src: 'Visit Sørlandet', url: 'https://www.visitsorlandet.com/opplevelser/naturopplevelser/turer-paa-sorlandet/', note: 'Turguider per region.', links: [
+    ['Ut på tur i Arendal', 'https://www.visitsorlandet.com/destinasjoner/arendal/opplevelser-i-arendal/utpatur-arendal/'],
+    ['Ut på tur i Mandal og Lindesnes', 'https://www.visitsorlandet.com/destinasjoner/mandal-lindesnes/opplevelser-i-mandal-lindesnes/utpatur-mandal-lindesnes/'],
+    ['Furulunden turkart', 'https://www.visitsorlandet.com/destinasjoner/mandal-lindesnes/opplevelser-i-mandal-lindesnes/utpatur-mandal-lindesnes/furulunden-turkart/'],
+    ['Fotturer i Setesdal', 'https://www.visitsorlandet.com/destinasjoner/setesdal/opplevelser-i-setesdal/fotturer-i-setesdal/'],
+    ['Barnevandrerstien', 'https://www.visitsorlandet.com/opplevelser/naturopplevelser/turer-paa-sorlandet/barnevandrerstien/'],
+    ['Tovdalselva naturområde', 'https://www.visitsorlandet.com/destinasjoner/birkenes/opplevelser/naturen-i-birkenes/tovdalselva-naturomrade/']] },
+  { src: 'AllTrails', url: 'https://www.alltrails.com/nb-no/norway/agder--2', note: 'Stier i Agder med brukeranmeldelser.' },
+  { src: 'Ti på topp Kristiansand', url: 'https://kristiansand.tipatopp.no', note: 'Turtrim med påmelding (sesong mars–november).' }
 ];
