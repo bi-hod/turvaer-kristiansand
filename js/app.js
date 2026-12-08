@@ -2,6 +2,7 @@ import { SPOTS, AREAS, DEM_BBOX, CENTER } from './spots.js';
 import { sunPos, dayInfo } from './sun.js';
 import { loadForecasts, wxAt, lastTime, symText } from './weather.js';
 import { loadDEM, pointShadow, DEM_URL } from './dem.js';
+import { UT_TOURS } from './ut.js';
 
 const $ = (id) => document.getElementById(id);
 const R = Math.PI / 180;
@@ -20,7 +21,7 @@ const walk = (s) => { const k = km(s.pla, s.plo, s.la, s.lo) * 1.35; return { k,
 /* ---------- tilstand ---------- */
 const now0 = new Date();
 const st = { date: ds(now0), hour: clampHour(now0.getHours() + Math.round(now0.getMinutes() / 15) / 4), mode: 'best', act: 'tur', maxWalk: 20,
-  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, me: null, area: 'alle' };
+  manual: false, mwd: 225, mws: 4, base: 'topo', is3d: true, me: null, area: 'alle', utArea: 'Alle' };
 try { Object.assign(st, JSON.parse(localStorage.getItem('turvaer:v2') || '{}'), { date: st.date, hour: st.hour, me: null }); } catch { /* ok */ }
 function clampHour(h) { return Math.min(23, Math.max(5, h)); }
 const save = () => { try { const { mode, act, maxWalk, manual, mwd, mws, base, is3d } = st; localStorage.setItem('turvaer:v2', JSON.stringify({ mode, act, maxWalk, manual, mwd, mws, base, is3d })); } catch { /* ok */ } };
@@ -334,12 +335,35 @@ function drawList(di) {
       <div class="list">${res.length ? res.map((r) => { const sc = score(r.s, r.w.h + 1, mm); return card(r.s, sc, `<p class="when"><b>Møt kl. ${fmtH(r.w.h)}–${fmtH(r.w.h + 2)}</b> på ${esc(r.s.p)}, ${r.wk.m} min gange (${num(r.wk.k)} km).</p>`); }).join('') : '<p>Ingen steder innenfor valgt gangtid. Øk maks gange.</p>'}</div>`;
     return;
   }
+  if (m === 'ut') { out.innerHTML = fail + drawUT(); return; }
   let res = SPOTS.map((s) => ({ s, sc: score(s, st.hour, m === 'all' ? 'best' : m) })).filter((r) => r.sc);
   if (m === 'all') res.sort((a, b) => st.me ? km(st.me[1], st.me[0], a.s.pla, a.s.plo) - km(st.me[1], st.me[0], b.s.pla, b.s.plo) : a.s.n.localeCompare(b.s.n, 'nb'));
   else res.sort((a, b) => b.sc.t - a.sc.t);
   out.innerHTML = fail + (msg ? `<div class="msg">${msg}</div>` : '')
     + (m === 'grill' ? '<div class="msg">Lite vind er best for grilling; over 8 m/s frarådes det. Husk bålforbudet i og nær skog 15. april–15. september.</div>' : '')
     + `<div class="list">${res.map((r) => card(r.s, r.sc)).join('')}</div>`;
+}
+
+
+/* ---------- turforslag fra UT.no ---------- */
+function tourFacts(t) {
+  return [t.level, t.km != null ? `${num(t.km)} km` : null, t.time, t.kind, t.hm != null ? `${t.hm} høydemeter` : null, t.season ? `Sesong: ${t.season}` : null].filter(Boolean);
+}
+function tourCard(t) {
+  const s = t.spot && SPOTS.find((x) => x.id === t.spot), sc = s ? score(s, st.hour, 'best') : null;
+  return `<div class="card ut"><div class="meta"><span>${esc(t.area)}${s ? ' · ' + esc(s.n) : ''}</span>${sc ? `<b>${sc.t}</b>` : ''}</div>
+    <h3>${esc(t.title)}</h3><p class="facts">${tourFacts(t).map(esc).join(' · ')}</p><p class="tip">${esc(t.tip)}</p>
+    ${sc ? `<div class="bd">${badges(sc, s)}</div><div class="bar"><i style="width:${sc.t}%"></i></div>` : '<p class="note">Ikke koblet til et sted i kartet ennå – forholdene vises ikke.</p>'}
+    <div class="row" style="margin-top:10px"><a class="btn primary linkbtn" href="${esc(t.url)}" target="_blank" rel="noopener">Les på UT.no</a>${s ? `<button class="btn" type="button" data-open="${s.id}">Sol og vind her</button>` : ''}</div></div>`;
+}
+function drawUT() {
+  const areas = ['Alle', ...new Set(UT_TOURS.map((t) => t.area))];
+  let list = UT_TOURS.filter((t) => st.utArea === 'Alle' || t.area === st.utArea);
+  const sv = (t) => { const s = t.spot && SPOTS.find((x) => x.id === t.spot); return s ? score(s, st.hour, 'best').t : -1; };
+  list = list.map((t) => ({ t, v: sv(t) })).sort((a, b) => b.v - a.v).map((x) => x.t);
+  return `<div class="msg">Turforslag fra <a href="https://ut.no/" target="_blank" rel="noopener">UT.no</a> (DNT), sortert etter forholdene akkurat nå. Les alltid hele beskrivelsen på UT.no før du går.</div>
+    <div class="seg chips" id="utAreas">${areas.map((a) => `<button type="button" data-uta="${esc(a)}" class="${a === st.utArea ? 'on' : ''}">${esc(a)}</button>`).join('')}</div>
+    <div class="list">${list.map(tourCard).join('')}</div>`;
 }
 
 /* ---------- detaljark ---------- */
@@ -369,6 +393,7 @@ function openSheet(id) {
     <p class="note">Vind i m/s justert for le. Grå = skygge eller mørkt, gul = sol.</p>
     <div class="row" style="margin:12px 0"><a class="btn primary" style="display:inline-flex;align-items:center;text-decoration:none" href="https://www.google.com/maps/dir/?api=1&destination=${s.pla},${s.plo}" target="_blank" rel="noopener">Veibeskrivelse til P</a>
     <button class="btn" type="button" id="flyTo">Vis i kartet</button></div>
+    ${(() => { const ts = UT_TOURS.filter((t) => t.spot === s.id); return ts.length ? `<h3>Turforslag fra UT.no</h3>${ts.map((t) => `<p style="margin:6px 0"><a href="${esc(t.url)}" target="_blank" rel="noopener"><b>${esc(t.title)}</b></a><br><span class="note">${tourFacts(t).map(esc).join(' · ')}</span></p>`).join('')}` : ''; })()}
     <h3>Inviter turfølget</h3><textarea id="inv">${esc(inv)}</textarea>
     <div class="row" style="margin-top:8px"><button class="btn" type="button" id="share">Del invitasjon</button><span class="note" id="shareMsg"></span></div>`;
   $('sheet').hidden = false; $('sheetPan').querySelector('[data-close]').focus();
@@ -446,7 +471,10 @@ $('now').addEventListener('click', () => { const n = new Date(); st.date = ds(n)
 $('tabs').addEventListener('click', (e) => { const b = e.target.closest('[data-m]'); if (b) { st.mode = b.dataset.m; renderAll(); } });
 $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]'); if (a) { st.act = a.dataset.act; renderAll(); return; }
-  const c = e.target.closest('.card'); if (c) openSheet(c.dataset.id);
+  const ua = e.target.closest('[data-uta]'); if (ua) { st.utArea = ua.dataset.uta; renderAll(); return; }
+  const op = e.target.closest('[data-open]'); if (op) { openSheet(op.dataset.open); return; }
+  if (e.target.closest('a')) return;
+  const c = e.target.closest('.card[data-id]'); if (c) openSheet(c.dataset.id);
 });
 let mxT = 0;
 $('out').addEventListener('input', (e) => {

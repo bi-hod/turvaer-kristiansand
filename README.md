@@ -5,6 +5,7 @@ Mobilapp (PWA) som viser hvor det er gode turforhold i hele Kristiansand kommune
 - **3D-kart** med terreng (MapLibre GL, Kartverket topo og AWS Terrain Tiles)
 - **Sol og skygge**: solbane, skyggekast fra terrenget for valgt tidspunkt og sol eller skygge time for time per sted
 - **Vind**: værvarsel fra Meteorologisk institutt (samme data som Yr), justert for le per sted
+- **Turforslag fra UT.no** (fakta og lenker, i `js/ut.js`)
 - **Gåavstand** fra parkering, **grillsteder**, **møteforslag** og **Nær meg**
 
 ## Rette eller legge til turområder

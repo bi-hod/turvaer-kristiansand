@@ -125,3 +125,11 @@ a { color: var(--blue); }
 .hours .c { width: 22px; height: 20px; border-radius: 4px; display: inline-block; }
 textarea { width: 100%; min-height: 84px; font: 16px Barlow, sans-serif; border: 1px solid var(--line); border-radius: 10px; padding: 10px; background: var(--card); color: var(--ink); }
 .note { font-size: 13px; color: var(--mut); }
+
+.card.ut { cursor: default; }
+.card .facts { margin: 4px 0 0; font-size: 14px; color: var(--mut); }
+.card .tip { margin: 6px 0 0; }
+.linkbtn { display: inline-flex; align-items: center; text-decoration: none; color: #fff !important; }
+.chips { margin-bottom: 10px; }
+.chips button { background: var(--chip); color: var(--ink); box-shadow: none; min-height: 44px; }
+.chips button.on { background: var(--blue); color: #fff; }
