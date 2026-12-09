@@ -5,6 +5,7 @@ import { ensure, pointShadow, buildGrid, heightAt, DEM_URL } from './dem.js';
 import { searchPlaces, reversePlace } from './places.js';
 import { UT_TOURS, MORE_TIPS } from './ut.js';
 import { loadAir, airAt } from './air.js';
+import { loadSnow, loadSea, loadSnowOne, snowAt, seaAt } from './snow.js';
 import { loadLys, groupLys, nearestLys, kmBetween } from './lys.js';
 
 const $ = (id) => document.getElementById(id);
@@ -98,7 +99,33 @@ function windAt(s, h) {
   return { eff: ws * (open ? s.ef : s.lee), ws, wd, open, src: w ? 'met' : 'manuell', w };
 }
 const windWord = (e) => (e < 2 ? 'stille' : e < 5 ? 'lett bris' : e < 8 ? 'friskt' : 'mye vind');
+/* ---------- snø, ski og vanntemperatur (Open-Meteo) ---------- */
+let SNOW = {}, SEA = {}, extraState = 'idle';
+async function loadExtras(force) {
+  const fixed = SPOTS.filter((s) => !s.auto).map((s) => ({ id: s.id, la: s.la, lo: s.lo }));
+  const sea = SPOTS.filter((s) => s.sea).map((s) => ({ id: s.id, la: s.la, lo: s.lo }));
+  extraState = 'loading';
+  const [a, b] = await Promise.allSettled([loadSnow(fixed, force), loadSea(sea, force)]);
+  if (a.status === 'fulfilled') Object.assign(SNOW, a.value);
+  if (b.status === 'fulfilled') SEA = b.value;
+  extraState = a.status === 'fulfilled' ? 'ok' : 'fail';
+  renderSoon();
+}
+const snowOf = (s, h) => snowAt(SNOW[s.id], mk(h));
+const seaOf = (s, h) => seaAt(SEA[s.id], mk(h));
+function skiScore(s, h) {
+  const su = sunAt(s, h), wi = windAt(s, h), wk = walk(s), w = wi.w, sn = snowOf(s, h);
+  if (!sn) return null;
+  const d = sn.cm, snowF = d < 5 ? 0 : d < 15 ? .3 : d < 30 ? .65 : d < 50 ? .85 : 1;
+  const temp = w ? w.temp : 0, tF = temp <= -1 ? 1 : temp <= .5 ? .85 : temp <= 2 ? .55 : .3;
+  let t = snowF * 62 * tF + 14 * Math.max(0, 1 - wi.eff / 10) + (s.ski ? 12 : 0) + (sn.fresh >= 3 ? 6 : 0) + su.v * 6;
+  if (w && w.pr > .2 && temp > .5) t *= .45;
+  if (su.k === 'Mørkt' || su.k === 'Skumring') t *= s.lys ? .95 : .7;
+  if (snowF === 0) t = Math.min(t, 8);
+  return { t: Math.max(0, Math.min(100, Math.round(t))), su, wi, wk, w, sn };
+}
 function score(s, h, mode) {
+  if (mode === 'ski') return skiScore(s, h);
   if (mode === 'grill' && s.grill === 'nei') return null;
   if (mode === 'bad' && !s.bad) return null;
   const su = sunAt(s, h), wi = windAt(s, h), wk = walk(s), w = wi.w;
@@ -109,7 +136,9 @@ function score(s, h, mode) {
   if (su.k === 'Mørkt' || su.k === 'Skumring') t *= s.lys ? .8 : .35;
   if (w && w.pr > .2) t -= Math.min(30, 12 + w.pr * 8);
   if (mode === 'bad' && w && w.temp < 15) t -= (15 - w.temp) * 2;
-  return { t: Math.max(0, Math.min(100, Math.round(t))), su, wi, wk, w };
+  const sea = mode === 'bad' ? seaOf(s, h) : null;
+  if (sea) t += Math.max(-15, Math.min(15, (sea.c - 17) * 2));
+  return { t: Math.max(0, Math.min(100, Math.round(t))), su, wi, wk, w, sea };
 }
 function bestWin(s, mode) {
   let best = null;
@@ -437,6 +466,8 @@ function badges(sc, s) {
   return `<span class="${sc.su.k === 'Sol' ? 's1' : /Halv|Delvis/.test(sc.su.k) ? 's2' : ''}">${sc.su.k}</span>`
     + (s.lys ? `<span class="${/Mørkt|Skumring/.test(sc.su.k) ? 's1' : ''}">Lysløype</span>` : '')
     + `<span class="${sc.wi.eff > 7 ? 'w3' : ''}">Vind ${num(sc.wi.eff)} m/s</span>`
+    + (sc.sn ? `<span class="${sc.sn.cm >= 20 ? 'snow' : ''}">Snø ${sc.sn.cm} cm</span>` + (sc.sn.fresh >= 1 ? `<span class="snow">+${num(sc.sn.fresh)} cm nysnø</span>` : '') + (sc.sn.coming >= 2 ? `<span>${num(sc.sn.coming)} cm på vei</span>` : '') + (s.ski ? '<span>Skiløyper</span>' : '') : '')
+    + (sc.sea ? `<span class="${sc.sea.c >= 18 ? 's1' : 'cold'}">Vann ${num(sc.sea.c)}°</span>` : '')
     + (w ? `<span>${Math.round(w.temp)}°</span>` : '')
     + (w && w.pr > .1 ? `<span class="rain">${num(w.pr)} mm/t</span>` : '')
     + (s.auto ? '' : `<span>${sc.wk.m} min fra P</span>`)
@@ -482,14 +513,36 @@ function drawList(di) {
     return;
   }
   if (m === 'ut') { out.innerHTML = fail + rainMsg() + drawUT(); return; }
+  if (m === 'ski') { out.innerHTML = fail + drawSki(); return; }
   let res = SPOTS.map((s) => ({ s, sc: score(s, st.hour, m === 'all' ? 'best' : m) })).filter((r) => r.sc);
+  if (m === 'bad' && st.badSort === 'temp') res = res.filter((r) => r.sc.sea).sort((a, b) => b.sc.sea.c - a.sc.sea.c);
   if (m === 'all') res.sort((a, b) => st.me ? km(st.me[1], st.me[0], a.s.pla, a.s.plo) - km(st.me[1], st.me[0], b.s.pla, b.s.plo) : a.s.n.localeCompare(b.s.n, 'nb'));
-  else res.sort((a, b) => b.sc.t - a.sc.t);
+  else if (!(m === 'bad' && st.badSort === 'temp')) res.sort((a, b) => b.sc.t - a.sc.t);
   out.innerHTML = fail + rainMsg() + (msg ? `<div class="msg">${msg}</div>` : '')
+    + (m === 'bad' ? badHead() : '')
     + (m === 'grill' ? '<div class="msg">Lite vind er best for grilling; over 8 m/s frarådes det. Husk bålforbudet i og nær skog 15. april–15. september.</div>' : '')
     + `<div class="list">${res.map((r) => card(r.s, r.sc)).join('')}</div>`;
 }
 
+
+function badHead() {
+  const n = Object.keys(SEA).length;
+  const warm = SPOTS.filter((s) => SEA[s.id]).map((s) => ({ s, v: seaOf(s, st.hour) })).filter((x) => x.v).sort((a, b) => b.v.c - a.v.c);
+  return `<div class="seg" id="badSort"><button type="button" data-bs="best" class="${st.badSort !== 'temp' ? 'on' : ''}">Best samlet</button><button type="button" data-bs="temp" class="${st.badSort === 'temp' ? 'on' : ''}">Varmest vann</button></div>
+    <div class="msg">${n ? `Sjøtemperatur (modell, Open-Meteo) for ${n} badeplasser ved sjøen${warm.length ? ` – varmest nå: <b>${esc(warm[0].s.n)} ${num(warm[0].v.c)}°</b>` : ''}. ` : extraState === 'loading' ? 'Henter sjøtemperatur … ' : 'Fikk ikke hentet sjøtemperatur nå. '}Innsjøer har ingen måling i appen. Målte temperaturer fra kommunene finner du på <a href="https://www.yr.no/nb/badetemperaturer" target="_blank" rel="noopener">yr.no/badetemperaturer</a>.</div>`;
+}
+function drawSki() {
+  if (extraState !== 'ok' && !Object.keys(SNOW).length) return `<div class="msg">${extraState === 'fail' ? 'Fikk ikke hentet snødata akkurat nå. Prøv igjen litt senere.' : 'Henter snødybde og nysnø …'}</div>`;
+  const res = SPOTS.map((s) => ({ s, sc: skiScore(s, st.hour) })).filter((r) => r.sc).sort((a, b) => b.sc.t - a.sc.t || b.sc.sn.cm - a.sc.sn.cm);
+  const good = res.filter((r) => r.sc.sn.cm >= 15);
+  const fresh = res.filter((r) => r.sc.sn.fresh >= 3).map((r) => r.s.n);
+  const lead = good.length
+    ? `Skiføre med minst 15 cm snø ved ${good.length} av ${res.length} steder${fresh.length ? `, nysnø siste døgn ved ${fresh.slice(0, 3).map(esc).join(', ')}` : ''}. Best nå: <b>${esc(good[0].s.n)}</b> (${good[0].sc.sn.cm} cm).`
+    : `Lite eller ingen snø ved stedene i appen kl. ${fmtH(st.hour)} ifølge modellen. Prøv en annen dag eller sjekk heiene.`;
+  return `<div class="msg">${lead}</div>
+    <p class="note">Snødybden er modellert (Open-Meteo/DWD ICON, ca. 7 km rutenett), ikke målt i løypa – den kan bomme i bratt terreng og ved kysten. Preparering ser du på <a href="https://skisporet.no" target="_blank" rel="noopener">skisporet.no</a>.</p>
+    <div class="list">${res.map((r) => card(r.s, r.sc)).join('')}</div>`;
+}
 
 /* ---------- turforslag fra UT.no ---------- */
 const REG = { Flekkefjord: 'Lister og Sirdal', Farsund: 'Lister og Sirdal', Lyngdal: 'Lister og Sirdal', Kvinesdal: 'Lister og Sirdal', Hægebostad: 'Lister og Sirdal', Sirdal: 'Lister og Sirdal', Åseral: 'Setesdal og heiene', Tvedestrand: 'Østre Agder', Risør: 'Østre Agder', Åmli: 'Østre Agder', Gjerstad: 'Østre Agder', Vegårshei: 'Østre Agder', Froland: 'Østre Agder', Lindesnes: 'Lindesnes og Mandal', Mandal: 'Lindesnes og Mandal', Grimstad: 'Lillesand og Grimstad', Lillesand: 'Lillesand og Grimstad', Arendal: 'Arendal', Bykle: 'Setesdal og heiene', 'Evje og Hornnes': 'Setesdal og heiene', Bygland: 'Setesdal og heiene', Valle: 'Setesdal og heiene', Kviteseid: 'Vrådal (Telemark)', Iveland: 'Setesdal og heiene', Vennesla: 'Kristiansand' };
@@ -599,6 +652,7 @@ async function openPoint(lng, lat, name) {
   for (const k in SH) if (k.startsWith('tmp:')) delete SH[k];
   delete AQS.tmp; delete FC.tmp;
   TMP = autoSpot({ id: 'tmp', n: name || 'Valgt punkt', t: 'Punkt i kartet', la: lat, lo: lng, place: name || '' });
+  loadSnowOne({ la: lat, lo: lng }).then((d) => { if (d && TMP && TMP.la === lat) { SNOW.tmp = d; if (!$('sheet').hidden) openSheet('tmp'); } }).catch(() => {});
   { const nl = LYS && nearestLys(LYS, lat, lng); if ((nl && nl.d < .15) || (name && /lysløype|opplyst løype/i.test(name))) { TMP.lys = true; TMP.t = 'Lysløype'; } }
   if (map) {
     if (!pin) { const el = document.createElement('div'); el.className = 'pin'; pin = new maplibregl.Marker({ element: el, anchor: 'bottom' }); }
@@ -640,6 +694,16 @@ function showHits(list, msg) {
 }
 async function runSearch(q, go) {
   q = q.trim(); if (q.length < 2) { showHits([]); return; }
+  if (go) {
+    const k = q.toLowerCase();
+    const to = /^(snø|sno|ski|skiføre|skiforhold|langrenn|skiløype|skiløyper|løyper|nysnø)$/.test(k) ? 'ski' : /^(bad|bade|badetemp|badetemperatur|vanntemp|vanntemperatur|sjøtemp|sjøtemperatur)$/.test(k) ? 'bad' : /^(lysløype|lysløyper)$/.test(k) ? 'lys' : null;
+    if (to) {
+      showHits([]);
+      if (to === 'lys') { st.mode = 'ut'; st.utArea = 'Lysløyper'; } else st.mode = to;
+      if (to === 'bad' && /temp/.test(k)) st.badSort = 'temp';
+      renderAll(); $('tabs').scrollIntoView({ behavior: 'smooth' }); return;
+    }
+  }
   const lq = q.toLowerCase();
   const local = SPOTS.filter((s) => s.n.toLowerCase().includes(lq)).slice(0, 4).map((s) => ({ name: s.n, type: s.auto ? 'Mitt sted' : 'Turområde i appen', kommune: s.a, lat: s.la, lon: s.lo, id: s.id }));
   let remote = [];
@@ -672,6 +736,8 @@ function openSheet(id) {
     <dt>Sol nå</dt><dd>${sc.su.k}${sc.su.p.alt > 0 ? ` (sola ${Math.round(sc.su.p.alt)}° over horisonten i ${dirName(sc.su.p.az)})` : ''}</dd>
     <dt>Vind her</dt><dd>${num(sc.wi.eff)} m/s – ${windWord(sc.wi.eff)}${s.auto ? (sc.wi.f >= 1 ? ', åpent mot vinden' : sc.wi.f > .5 ? ', delvis i le av terrenget' : ', i le av terrenget') : sc.wi.open ? ', åpent mot vinden' : ', i le'} (${num(sc.wi.ws)} m/s fra ${dirName(sc.wi.wd)}${sc.wi.src === 'met' ? ', MET' : ', satt manuelt'})</dd>
     ${w ? `<dt>Vær</dt><dd>${Math.round(w.temp)}° · ${esc(symText(w.sym) || '')} · skydekke ${Math.round(w.cloud)} %${w.pr > 0 ? ` · ${num(w.pr)} mm/t` : ''}</dd>` : ''}
+    ${(() => { const n = snowAt(SNOW[s.id], mk(st.hour)); return n && (n.cm > 0 || n.fresh >= .5 || n.coming >= .5) ? `<dt>Snø</dt><dd>${n.cm} cm${n.fresh >= .5 ? ` · ${num(n.fresh)} cm nysnø siste døgn` : ''}${n.coming >= .5 ? ` · ${num(n.coming)} cm ventet neste døgn` : ''} <span class="note">(modell)</span></dd>` : ''; })()}
+    ${(() => { const v = seaAt(SEA[s.id], mk(st.hour)); return v ? `<dt>Sjøtemperatur</dt><dd>${num(v.c)}° <span class="note">(modell, Open-Meteo)</span></dd>` : ''; })()}
     ${(() => { const a = airAt(AQS[s.id] || null, mk(st.hour)); return a ? `<dt>Luft</dt><dd><span class="aqdot" style="background:${a.color}"></span>${a.label} forurensning${a.pm25 != null ? ` · PM2,5 ${Math.round(a.pm25)} µg/m³` : ''}</dd>` : ''; })()}
     ${s.vern ? `<dt>Vern i nærheten</dt><dd>${s.vern.map((v) => `<a href="https://faktaark.naturbase.no/?id=${v.id}" target="_blank" rel="noopener">${esc(v.n)}</a> (${esc(v.f)})`).join(', ')}<br><span class="note">Egne regler kan gjelde, f.eks. for bål, ferdsel og hund. Se faktaarket.</span></dd>` : ''}
     ${s.auto ? '' : `<dt>Grill</dt><dd>${s.grill === 'egnet' ? 'Egnet for engangsgrill på stativ, på sand eller stein (sjekk skilt og bålforbud)' : s.grill === 'sjekk' ? 'Usikkert – sjekk skilting' : 'Ikke egnet'}</dd>`}
@@ -787,6 +853,7 @@ $('out').addEventListener('click', (e) => {
   const a = e.target.closest('[data-act]'); if (a) { st.act = a.dataset.act; renderAll(); return; }
   const ua = e.target.closest('[data-uta]'); if (ua) { st.utArea = ua.dataset.uta; renderAll(); return; }
   const op = e.target.closest('[data-open]'); if (op) { openSheet(op.dataset.open); return; }
+  const bs = e.target.closest('[data-bs]'); if (bs) { st.badSort = bs.dataset.bs; renderAll(); return; }
   const ly = e.target.closest('[data-lys]'); if (ly) { showLys(ly.dataset.lys, false); return; }
   const lp = e.target.closest('[data-lysp]'); if (lp) { showLys(lp.dataset.lysp, true); return; }
   if (e.target.closest('a')) return;
@@ -837,3 +904,5 @@ refreshWeather(false);
 setTimeout(initDEM, 800);
 loadAir(CENTER.la, CENTER.lo).then((a) => { AQ = a; renderAll(); }).catch(() => {});
 setInterval(() => { if (!document.hidden && !st.manual) refreshWeather(false); }, 15 * 60 * 1000);
+loadExtras().catch(() => {});
+setInterval(() => { if (!document.hidden) loadExtras().catch(() => {}); }, 60 * 60 * 1000);
